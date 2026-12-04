@@ -86,6 +86,7 @@
     bindRel();
   }
   function bindRel() {
+    if (S() && S().coop) return;
     const m = S(); if (!m || !m.other || !m.linked) return;
     const hook = (o, k) => {
       if (!o || k == null) return;
@@ -121,7 +122,7 @@
   const inGame = () => gameState.step === 4 || gameState.step === 5;
   const started = () => { const m = S(); return !!(m && m.day0 != null); };
   const elapsed = () => { const m = S(); return (gameState.daysInOffice || 0) - (m && m.day0 != null ? m.day0 : (gameState.daysInOffice || 0)); };
-  const inSession = () => { const m = S(); return !!(m && m.role && m.other); };
+  const inSession = () => { const m = S(); return !!(m && m.role && m.other && !m.coop); };
   const resetClock = () => { X.ready = false; X.sent = false; X.day = null; X.waiting = false; X.seen = Date.now(); };
   const MODALS = ['vito-quiles-modal', 'campus-modal', 'xm-modal', 'council-modal', 'crisis-modal', 'election-overlay', 'emergent-alert-modal'];
   const busy = () => !(gameState.step === 4 || gameState.step === 5) || !!(gameState.pgeActive || gameState.activeDynamicEvent || gameState.activeNewsPopup || gameState.coupActive || gameState.currentCampaignQuestion || MODALS.some(id => document.getElementById(id)));
@@ -155,7 +156,7 @@
   }
   function sendReady() { const m = S(); if (m && m.linked) { X.sent = inGame(); tx({ t: 'rdy', r: X.sent }); } }
   function checkStart() {   // cuando los dos están dentro por primera vez: se pausa y se fija el día 0 común
-    const m = S(); if (!m || !m.linked || started() || !X.ready || !inGame()) return;
+    const m = S(); if (!m || m.coop || !m.linked || started() || !X.ready || !inGame()) return;
     m.day0 = gameState.daysInOffice || 0; X.day = 0; X.shared = 0; localSpeed(0);
     toast('Reloj compartido: pulsad ▶ para empezar a la vez.', '#d9a726');
   }
@@ -246,6 +247,7 @@
   function onData(d) {
     const m = S(); if (!m || !d || typeof d.t !== 'string') return;
     X.seen = Date.now();
+    if (d.t === 'co') { try { if (window.COOP) COOP.onData(d); } catch (e) { console.error(e); } return; }
     if (d.t === 'name') { if (m.other) { m.other.name = String(d.n || m.other.name).slice(0, 40); toast('<b>' + esc(m.other.user || m.other.name) + '</b> ahora gobierna: <b>' + esc(m.other.name) + '</b>', '#38bdf8'); try { render(); } catch (e) { /* sin render */ } } return; }
     if (d.t === 'hello') {
       m.linked = true; R.n = 0;
@@ -255,10 +257,13 @@
         try { const k = INTL_KEY[m.other.id], I = intlInit(); if (k && I.rel && I.rel[k] != null) m.rel = clamp(I.rel[k]); } catch (e) { /* sin INTL */ }
         tx({ t: 'sync', auth: true, cfg: m.cfg, go: !L.on });
       }
-      if (m.other.id === myC().id) {   // no se permite el mismo país: se corta la conexión en ambos lados
-        const msg = 'No se puede jugar con el mismo país: ' + myC().name + ' ya está en uso. Uno de los dos debe elegir otro país.';
-        closeNet(); gameState.mp = null; L.err = msg; toast(msg, '#d9a726'); render(); return;
+      if (m.other.id === myC().id) {   // mismo país: modo cooperativo (gobierno compartido, el anfitrión lleva la partida)
+        const first = !m.coop; m.coop = true;
+        if (first) toast('<b>MODO COOPERATIVO</b><br><span class="text-xs">Gobernáis ' + esc(myNm()) + ' juntos. El anfitrión lleva la partida y os repartís las carteras.</span>', '#10b981');
+        try { if (window.COOP) COOP.start(); } catch (e) { console.error(e); }
+        render(); return;
       }
+      m.coop = false;
       if (started()) {   // reconexión en mitad de la partida: los dos paran y reanudan a la vez
         X.shared = 0; X.pend = null; X.day = null; if (gameState.gameSpeed) localSpeed(0);
         toast(esc(m.other.user || m.other.name) + ' (' + esc(m.other.name) + ') ha vuelto. Pulsad ▶ para seguir a la vez.', '#10b981');
@@ -797,7 +802,7 @@
   }
   addTab();
   const _rtc = renderTabContent;
-  renderTabContent = function () { return gameState.activeTab === 'mp' ? renderMulti() : _rtc(); };
+  renderTabContent = function () { return gameState.activeTab === 'mp' ? ((S() && S().coop && window.COOP) ? COOP.panel() : renderMulti()) : _rtc(); };
   const _t = gameTick;
   gameTick = function () {
     const m = S();
@@ -810,7 +815,7 @@
     _t.apply(this, arguments);
     const adv = (gameState.daysInOffice || 0) - (b || 0);
     if (adv > 0) X.fast = adv;
-    if (gameState.daysInOffice !== b && S()) { try { daily(); } catch (e) { console.error(e); } }
+    if (gameState.daysInOffice !== b && S() && !S().coop) { try { daily(); } catch (e) { console.error(e); } }
   };
 
   // ---------------- PANTALLA DE INICIO (LOBBY) ----------------
@@ -916,6 +921,7 @@
   }
 
   window.MP_sendName = () => { try { if (S() && link && link.open) tx({ t: 'name', n: myNm() }); } catch (e) { /* sin enlace */ } };
+  window.MPX = { tx: o => tx(o), S, linked: () => !!(S() && S().linked && link && link.open) };
   window.MP = {
     host, act, answer,
     join: c => join(c), enter: c => { L.code = (c || '').toUpperCase(); join(L.code); },
