@@ -1,25 +1,12 @@
-MONCLOA STRATEGY - actualización
+MONCLOA STRATEGY - actualización 3 (incluye las anteriores)
 
-CÓMO SUBIRLO A GITHUB
-1. Descomprime el ZIP.
-2. En tu repositorio: Add file > Upload files. Arrastra estos 7 archivos a la RAÍZ (donde está index.html):
-   index.html, sw.js, coop.js, ministerios.js, multijugador.js, epoca.js, legado.js (nuevo)
-   (ministerios.js y coop.js son nuevos si no subiste la entrega anterior)
-3. Pulsa "Commit changes". No toques Countries, Portraits, música ni icons. No hace falta subir este LEEME.
-4. Espera 1-2 minutos, abre el juego y recarga dos veces (Ctrl+F5 en PC).
+SUBIR A GITHUB
+Add file > Upload files, a la RAÍZ del repositorio:
+index.html, sw.js, coop.js, ministerios.js, multijugador.js, epoca.js, legado.js, carteras.js, gobierno.js
+Commit changes, espera 1-2 minutos y recarga el juego dos veces.
 
-CÓMO JUGAR EN COOPERATIVO
-- Pantalla de inicio > nombre > país > COOPERATIVO (2-4) > Crear sala.
-- Los demás: COOPERATIVO > escriben el código (o abren el enlace) > Unirse.
-- El anfitrión reparte carteras, pulsa Empezar y forma gobierno. Debe tener el juego abierto.
-- Quien lleve Economía presenta los presupuestos.
-- Si "Nube" falla, revisa en supabase.com que el proyecto no esté en pausa, o usa "Directa".
-
-NOVEDADES DE ESTA VERSIÓN
-- Cooperativo: todos ven el mapa de estabilidad en "Ministerios" y "Gobierno compartido".
-- El mando del Ejército solo se le pregunta a quien lleva Defensa.
-- Agendas secretas trimestrales, filtraciones a la prensa y dimisiones de cartera.
-- Pestaña "Crónica": nota de la legislatura, gráfica, momentos clave e imagen para compartir.
-- Expedientes propios para cada uno de los 7 países; coste y plazo según la dificultad.
-- Dos países: cumbres, tratado científico, mercado común y espionaje.
-- Retratos: se busca en la carpeta Portraits. Mejoras para móvil.
+NOVEDAD: APARTADOS POR CARTERA
+- Tres grupos en el menú: Carteras de Estado, económicas y sociales (13 carteras).
+- Cada una: 3 indicadores propios, decisiones de despacho con plazo, 3 leyes o programas, actuaciones y expedientes.
+- En cooperativo cada jugador ve solo sus carteras y los apartados generales relacionados.
+- Los gastos grandes de quien no lleva Economía requieren su visto bueno (opción de la sala).

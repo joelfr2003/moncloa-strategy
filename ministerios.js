@@ -252,7 +252,7 @@
   document.head.appendChild(css);
 
   window.MIN = {
-    act, solve, panel, name, visible, cost: (id, i) => cost(D[id].a[i][1]), optCost: (uid, i) => { const q = S().dos.find(z => z.uid === +uid); return q ? cost(D[q.m].d[q.k][2][+i][1]) : 0; },
+    act, solve, panel, detail, name, visible, cost: (id, i) => cost(D[id].a[i][1]), optCost: (uid, i) => { const q = S().dos.find(z => z.uid === +uid); return q ? cost(D[q.m].d[q.k][2][+i][1]) : 0; },
     dossierInfo: uid => { const q = S().dos.find(z => z.uid === +uid); return q ? { m: q.m, t: D[q.m].d[q.k][0], opts: D[q.m].d[q.k][2].map(o => o[0]) } : null; },
     actTitle: (id, i) => D[id] && D[id].a[i] ? D[id].a[i][0] : '', ids: IDS, state: S, spawn, daily, report,
     open: id => { UI.sel = id; render(); }

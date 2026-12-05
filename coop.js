@@ -58,10 +58,10 @@
   };
   const AREA_OF = {}; Object.keys(FN).forEach(a => FN[a].forEach(f => { AREA_OF[f] = a; }));
   const SHARED = ['makeDecision', 'resolveNewsOption', 'setGameSpeed', 'saveGame'];
-  const SPECIAL = ['updateMinister', 'abolishMinistry', 'restoreMinistry', 'MIN.act', 'MIN.solve'];
+  const SPECIAL = ['updateMinister', 'abolishMinistry', 'restoreMinistry', 'MIN.act', 'MIN.solve', 'CART.decide', 'CART.law'];
   const ALL = Object.keys(AREA_OF).concat(SHARED, SPECIAL);
   function areaFor(fn, args) {
-    if (fn === 'updateMinister' || fn === 'abolishMinistry' || fn === 'restoreMinistry' || fn === 'MIN.act') return String(args[0]);
+    if (fn === 'updateMinister' || fn === 'abolishMinistry' || fn === 'restoreMinistry' || fn === 'MIN.act' || fn === 'CART.decide' || fn === 'CART.law') return String(args[0]);
     if (fn === 'MIN.solve') { const d = MIN.dossierInfo(args[0]); return d ? d.m : 'presidencia'; }
     let a = AREA_OF[fn] || null;
     if (a && a !== 'presidencia' && MIN.visible().indexOf(a) < 0) a = 'presidencia';
@@ -122,12 +122,12 @@
       if (name === 'abolishMinistry') return openVote('abolish:' + args[0], 'Suprimir «' + MIN.name(args[0]) + '»', ['A favor', 'En contra'], { fn: name, args: [args[0]], yes: 0 }, pid, 0);
       if (name === 'adelantarElecciones' || name === 'govEarly') return openVote('early', 'Adelantar las elecciones', ['A favor', 'En contra'], { fn: name, args, yes: 0 }, pid, 0);
     }
-    if (online > 1 && C.opts.funds && !has(pid, 'economia') && (name === 'MIN.act' || name === 'MIN.solve')) {
-      const amt = name === 'MIN.act' ? MIN.cost(args[0], +args[1]) : MIN.optCost(args[0], args[1]);
+    if (online > 1 && C.opts.funds && !has(pid, 'economia') && (name === 'MIN.act' || name === 'MIN.solve' || name.indexOf('CART.') === 0)) {
+      const amt = name.indexOf('CART.') === 0 ? CART.cost(name, args) : name === 'MIN.act' ? MIN.cost(args[0], +args[1]) : MIN.optCost(args[0], args[1]);
       if (amt >= bigSpend()) return askFunds(pid, name, args, amt);
     }
     const r = run(name, args, self, raw);
-    if (name === 'MIN.solve' && r !== false && player(pid)) player(pid).solved = (player(pid).solved || 0) + 1;
+    if ((name === 'MIN.solve' || name === 'CART.decide') && r !== false && player(pid)) player(pid).solved = (player(pid).solved || 0) + 1;
     if (gameState.step === 4 && name !== 'setGameSpeed' && name !== 'updateBudgetCategory') credit(pid, describe(name, args), r !== false);
     soon(150);
     return r;
@@ -135,6 +135,7 @@
   const bigSpend = () => Math.round(500 * Math.max(0.2, Math.min(6, (Number((window.MC || {}).budget) || 200000) / 200000)));
   const LABEL = { enactPolicy: 'aprueba un decreto', submitBudget: 'presenta los presupuestos', makeDecision: 'toma una decisión de gobierno', resolveNewsOption: 'responde a la actualidad', updateMinister: 'cambia un ministro', abolishMinistry: 'suprime un ministerio', restoreMinistry: 'restaura un ministerio', 'MIN.act': 'pone en marcha una actuación', 'MIN.solve': 'resuelve un expediente' };
   function describe(name, args) {
+    if (name.indexOf('CART.') === 0) return (name === 'CART.law' ? 'lanza «' : 'resuelve «') + CART.title(name, args) + '»';
     if (name === 'MIN.act') return 'aprueba «' + MIN.actTitle(args[0], +args[1]) + '»';
     if (name === 'enactPolicy') return 'aprueba el decreto «' + String(args[1]).slice(0, 60) + '»';
     if (LABEL[name]) return LABEL[name];
@@ -232,7 +233,7 @@
   // ---------- Peticiones de fondos a Hacienda ----------
   function askFunds(pid, fn, args, amt) {
     const key = fn + ':' + args.join(','); if (C.reqs.some(r => r.key === key)) return;
-    const what = fn === 'MIN.act' ? MIN.actTitle(args[0], +args[1]) : ((MIN.dossierInfo(args[0]) || {}).t || 'Expediente');
+    const what = fn.indexOf('CART.') === 0 ? CART.title(fn, args) : fn === 'MIN.act' ? MIN.actTitle(args[0], +args[1]) : ((MIN.dossierInfo(args[0]) || {}).t || 'Expediente');
     C.reqs.push({ id: ++C.seq, key, by: pid, fn, args, amt, what });
     feed(nameOf(pid) + ' pide ' + amt.toLocaleString('es-ES') + ' M€ a Hacienda para «' + what + '».'); meta();
   }

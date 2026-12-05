@@ -20,6 +20,7 @@
     acc(k === 'b' ? 'est' : 'apr', k === 'b' ? 0.6 : 0.4);
     if (I[k] === QUOTA[k]) toast('<i class="fa-solid fa-circle-check text-emerald-400"></i> <b>Objetivo semanal cumplido</b>: ' + { d: 'decisiones', b: 'decretos', p: 'prensa' }[k], '#10b981');
   }
+  window.govAct = act;
   function weekly() {
     const I = ini(); let met = 0;
     Object.keys(QUOTA).forEach(k => { if (I[k] >= QUOTA[k]) met++; });
