@@ -1,44 +1,194 @@
-/* COOP.JS — Modo cooperativo: dos jugadores gobiernan el MISMO país.
-   El anfitrión lleva la partida (reloj, azar, simulación). El invitado ve el estado completo y envía sus decisiones,
-   solo de las carteras que le correspondan. Se activa solo cuando los dos eligen el mismo país en el multijugador.
-   No modifica el multijugador entre países distintos. */
+/* COOP.JS — Cooperativo de 2 a 4 jugadores en el MISMO país.
+   El anfitrión (Presidencia) ejecuta la partida: reloj, azar y simulación. Los demás reciben el estado completo y envían
+   órdenes, que el anfitrión solo ejecuta si la cartera es suya. Incluye reparto de ministerios, Consejo de Ministros con
+   votaciones, peticiones de fondos a Hacienda, chat y registro de actividad.
+   Conexión: «Nube» (Supabase Realtime) o «Directa» (PeerJS). Usa window.MPNET, definido en multijugador.js. */
 (function () {
   'use strict';
-  const MX = () => window.MPX;
-  const S = () => (MX() && MX().S()) || null;
-  const co = () => { const m = S(); return m && m.coop && m.role ? m : null; };
-  const role = () => (co() ? co().role : null);
-  const toast = (h, c) => { try { goalsToast(h, c || '#38bdf8'); } catch (e) { /* sin aviso */ } };
-  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const other = () => { const m = S(); return (m && m.other && (m.other.user || m.other.name)) || 'el otro jugador'; };
+  const NET = () => window.MPNET;
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const toast = (h, c) => { try { goalsToast(h, c || '#38bdf8'); } catch (e) { console.log(h); } };
+  const COLORS = ['#f5cf68', '#38bdf8', '#34d399', '#f472b6'];
+  const MAX = 4;
+  const store = {
+    get: k => { try { return sessionStorage.getItem(k); } catch (e) { return null; } },
+    set: (k, v) => { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, v); } catch (e) { /* sin almacenamiento */ } }
+  };
+  let PID = store.get('coop_pid'); if (!PID) { PID = 'p' + Math.random().toString(36).slice(2, 9); store.set('coop_pid', PID); }
+  const userName = () => { let u = ''; try { u = (localStorage.getItem('moncloa_user') || '').trim(); } catch (e) { /* nada */ } return u.slice(0, 16) || 'Jugador'; };
+  const country = () => (window.CURRENT_COUNTRY || {}).id || '';
+
+  const C = { on: false, role: null, code: '', t: 'nube', link: null, ready: false, players: [], assign: {}, votes: [], reqs: [], chat: [], feed: [], opts: { vote: true, funds: true }, started: false, synced: false, err: '', seq: 0, lastHost: 0, unread: 0 };
+  const isHost = () => C.on && C.role === 'host';
+  const isGuest = () => C.on && C.role === 'guest';
 
   // ---------- Carteras ----------
-  const AREAS = {
-    presidencia: ['Presidencia', 'Grandes decisiones, elecciones anticipadas, Reforma del Estado, pactos con la oposición'],
-    economia: ['Economía y Hacienda', 'Presupuestos, deuda, palancas económicas y empresas'],
-    defensa: ['Defensa y Exteriores', 'Rearme, operaciones militares, guerra, Unión Europea'],
-    gabinete: ['Ministerios y nombramientos', 'Nombrar, cesar, suprimir o restaurar ministerios'],
-    decretos: ['Decretos (BOE) y sociedad', 'Decretos del Consejo de Ministros'],
-    comunicacion: ['Portavoz y prensa', 'Entrevistas, ruedas de prensa y campañas']
-  };
-  const FN = {
-    presidencia: ['goalsAct', 'adelantarElecciones', 'govEarly', 'govReformDo', 'negotiateOppositionSupport'],
-    economia: ['submitBudget', 'updateBudgetCategory', 'debtIssue', 'debtRepay', 'ecoSet'],
-    defensa: ['warBuild', 'warTech', 'warOp', 'warAsk', 'euAct'],
-    gabinete: ['updateMinister', 'abolishMinistry', 'restoreMinistry'],
-    decretos: ['enactPolicy'],
-    comunicacion: ['prAct']
-  };
-  const SHARED = ['makeDecision', 'resolveNewsOption', 'setGameSpeed'];   // las pueden usar los dos
-  const AREA_OF = {}; Object.keys(FN).forEach(a => FN[a].forEach(f => { AREA_OF[f] = a; }));
-  const DEF = { presidencia: 'host', economia: 'host', comunicacion: 'host', defensa: 'guest', gabinete: 'guest', decretos: 'guest' };
-  const areas = () => { const m = S(); if (!m) return DEF; return m.areas || (m.areas = Object.assign({}, DEF)); };
-  const owner = a => areas()[a] || 'host';
-  const mine = () => Object.keys(AREAS).filter(a => owner(a) === role());
-  const FROM = { guest: false };
+  const BLOCKS = [['presidencia', 'justicia', 'territorio', 'cultura'], ['economia', 'trabajo', 'vivienda', 'transicion_ecologica'], ['defensa', 'exteriores', 'interior'], ['sanidad', 'educacion', 'igualdad']];
+  const areas = () => ['presidencia'].concat(MIN.visible());
+  const areaName = a => a === 'presidencia' ? 'Presidencia del Gobierno' : MIN.name(a);
+  const player = id => C.players.find(p => p.id === id);
+  const hostP = () => C.players.find(p => p.host);
+  function ownerId(a) { if (a === 'presidencia') { const q = C.assign[a]; if (q && player(q) && player(q).on) return q; } else { const q = C.assign[a]; if (q && player(q) && player(q).on) return q; } const h = hostP(); return h ? h.id : PID; }
+  const has = (pid, a) => ownerId(a) === pid;
+  const nameOf = pid => (player(pid) || {}).name || '?';
+  const colorOf = pid => COLORS[Math.max(0, C.players.findIndex(p => p.id === pid)) % COLORS.length];
+  function distribute() {
+    const ps = C.players.filter(p => p.on), n = ps.length, a = {}, av = areas();
+    let plan;
+    if (n <= 1) plan = [BLOCKS.flat()];
+    else if (n === 2) plan = [BLOCKS[0].concat(BLOCKS[1]), BLOCKS[2].concat(BLOCKS[3])];
+    else if (n === 3) plan = [BLOCKS[0].concat('sanidad'), BLOCKS[1].concat('educacion'), BLOCKS[2].concat('igualdad')];
+    else plan = BLOCKS;
+    plan.forEach((list, i) => list.forEach(x => { if (ps[i] && av.indexOf(x) >= 0) a[x] = ps[i].id; }));
+    C.assign = a;
+  }
 
-  // ---------- Instantánea del estado (anfitrión → invitado) ----------
-  const SKIP = new Set(['mp', 'history', 'undoStack']);
+  // ---------- Qué cartera manda en cada orden ----------
+  const FN = {
+    presidencia: ['goalsAct', 'adelantarElecciones', 'govEarly', 'govReformDo', 'negotiateOppositionSupport', 'negotiatePact', 'adjustOppLoyalty', 'focusStart', 'startNextCampaignTurn', 'answerCampaignOption', 'continueNextLegislature', 'triggerSnapElectionsFromPactometer', 'resolveEuIntervention', 'resolveMilitaryCoup', 'councilChoose', 'councilFreq', 'crisisChoose', 'govAutoDebt', 'setDifficulty', 'setCampaignMode', 'undoDecision', 'startGovernance', 'goToPactometer', 'selectScenario', 'setLeader', 'leaderPick', 'updateSeats', 'freeSet', 'sxAuto', 'sxStep', 'loadGame', 'showTutorialModal'],
+    economia: ['submitBudget', 'submitMilitaryBudget', 'updateBudgetCategory', 'debtIssue', 'debtRepay', 'ecoSet', 'bdeAct', 'bdeSetGov'],
+    defensa: ['warBuild', 'warTech', 'warOp', 'warAsk', 'warMob', 'warGen', 'warOrder', 'warPeace', 'warUpgrade', 'armResearch', 'armSvcSet', 'armToggle', 'nucAct', 'nucThreat', 'nucStrikeAsk', 'nucStrike', 'nucIn'],
+    exteriores: ['euAct', 'intlAct', 'linkAct', 'warPact', 'warSanction'],
+    interior: ['resolveProvinceCrisis'],
+    territorio: ['projStart', 'projApprove', 'projCancel'],
+    justicia: ['enactPolicy'],
+    cultura: ['prAct'],
+    trabajo: ['socChoose'],
+    igualdad: ['demoAct']
+  };
+  const AREA_OF = {}; Object.keys(FN).forEach(a => FN[a].forEach(f => { AREA_OF[f] = a; }));
+  const SHARED = ['makeDecision', 'resolveNewsOption', 'setGameSpeed', 'saveGame'];
+  const SPECIAL = ['updateMinister', 'abolishMinistry', 'restoreMinistry', 'MIN.act', 'MIN.solve'];
+  const ALL = Object.keys(AREA_OF).concat(SHARED, SPECIAL);
+  function areaFor(fn, args) {
+    if (fn === 'updateMinister' || fn === 'abolishMinistry' || fn === 'restoreMinistry' || fn === 'MIN.act') return String(args[0]);
+    if (fn === 'MIN.solve') { const d = MIN.dossierInfo(args[0]); return d ? d.m : 'presidencia'; }
+    let a = AREA_OF[fn] || null;
+    if (a && a !== 'presidencia' && MIN.visible().indexOf(a) < 0) a = 'presidencia';
+    return a;
+  }
+  const allowed = (pid, fn, args) => { const a = areaFor(fn, args); if (!a || has(pid, a)) return true; return (fn === 'abolishMinistry' || fn === 'restoreMinistry' || fn === 'updateMinister') && has(pid, 'presidencia'); };
+
+  // ---------- Referencias a las funciones originales ----------
+  const ORIG = {};
+  const getFn = n => { const p = n.split('.'); return p.length === 2 ? window[p[0]] && window[p[0]][p[1]] : window[n]; };
+  const setFn = (n, f) => { const p = n.split('.'); if (p.length === 2) window[p[0]][p[1]] = f; else window[n] = f; };
+  let depth = 0;
+  const userEvent = () => { const e = window.event; return !!(e && e.isTrusted && ['click', 'change', 'input', 'keydown', 'pointerup', 'touchend'].indexOf(e.type) >= 0); };
+  function clean(args) {   // solo datos planos viajan por la red
+    try { const s = JSON.stringify(Array.prototype.slice.call(args, 0, 6).map(a => (a && typeof a === 'object' && (a.nodeType || a.target)) ? null : a)); if (s.length > 4000 || /"(__proto__|constructor|prototype)"/.test(s)) return null; return JSON.parse(s); } catch (e) { return null; }
+  }
+  function wrap(name) {
+    const o = getFn(name); if (typeof o !== 'function') return;
+    ORIG[name] = o;
+    setFn(name, function () {
+      if (C.noSave && name === 'saveGame') return;   // el invitado que sale no pisa su propia partida guardada
+      // Sin cooperativo, o llamadas internas del motor: comportamiento normal
+      if (!C.on || depth > 0 || !userEvent()) {
+        if (isGuest() && C.synced && depth === 0) return;   // el motor del invitado no modifica nada: manda el anfitrión
+        return o.apply(this, arguments);
+      }
+      if (name === 'setGameSpeed' && window.event.type === 'click') { const t = window.event.target.closest && window.event.target.closest('[onclick]'); if (t && !/speed|pause/i.test(t.getAttribute('onclick') || '')) return isHost() ? o.apply(this, arguments) : undefined; }
+      const args = clean(arguments); if (!args) return;
+      return order(name, args, this, arguments);
+    });
+  }
+  function order(name, args, self, raw) {
+    if (name === 'saveGame') { if (isGuest()) return toast('La partida la guarda el anfitrión.', '#d9a726'); return ORIG[name].apply(self, raw); }
+    if (!allowed(PID, name, args)) { const a = areaFor(name, args); return toast('<i class="fa-solid fa-lock text-amber-400"></i> Es competencia de <b>' + esc(areaName(a)) + '</b> (' + esc(nameOf(ownerId(a))) + '). Pídeselo por el chat del Consejo.', '#d9a726'); }
+    if (name === 'abolishMinistry' && !confirm('¿Proponer la supresión de «' + MIN.name(args[0]) + '»?')) return;
+    if (isHost()) return execute(PID, name, args, self, raw);
+    if (!C.synced || !C.link || !C.link.open) return toast('Sin conexión con el anfitrión.', '#ef4444');
+    if (name === 'updateBudgetCategory') {   // deslizadores: respuesta inmediata y se envía el último valor
+      RX.edit = Date.now(); depth++; try { ORIG[name].apply(self, raw); } finally { depth--; }
+      clearTimeout(RX.pend[args[0]]); RX.pend[args[0]] = setTimeout(() => send({ k: 'act', fn: name, args }), 300); return;
+    }
+    send({ k: 'act', fn: name, args });
+  }
+  function run(name, args, self, raw) {
+    depth++;
+    const cf = window.confirm; if (name === 'abolishMinistry') window.confirm = () => true;
+    try { return ORIG[name].apply(self || null, raw || args); }
+    catch (e) { console.error('coop', name, e); }
+    finally { window.confirm = cf; depth--; }
+  }
+  function execute(pid, name, args, self, raw) {   // solo en el anfitrión
+    if (ALL.indexOf(name) < 0 || !ORIG[name] || !allowed(pid, name, args)) return;
+    const online = C.players.filter(p => p.on).length;
+    if (online > 1 && C.opts.vote) {
+      if (name === 'makeDecision' && gameState.activeDynamicEvent) return voteEvent(pid, +args[0]);
+      if (name === 'abolishMinistry') return openVote('abolish:' + args[0], 'Suprimir «' + MIN.name(args[0]) + '»', ['A favor', 'En contra'], { fn: name, args: [args[0]], yes: 0 }, pid, 0);
+      if (name === 'adelantarElecciones' || name === 'govEarly') return openVote('early', 'Adelantar las elecciones', ['A favor', 'En contra'], { fn: name, args, yes: 0 }, pid, 0);
+    }
+    if (online > 1 && C.opts.funds && !has(pid, 'economia') && (name === 'MIN.act' || name === 'MIN.solve')) {
+      const amt = name === 'MIN.act' ? MIN.cost(args[0], +args[1]) : MIN.optCost(args[0], args[1]);
+      if (amt >= bigSpend()) return askFunds(pid, name, args, amt);
+    }
+    const r = run(name, args, self, raw);
+    if (gameState.step === 4 && name !== 'setGameSpeed' && name !== 'updateBudgetCategory') credit(pid, describe(name, args), r !== false);
+    soon(150);
+    return r;
+  }
+  const bigSpend = () => Math.round(500 * Math.max(0.2, Math.min(6, (Number((window.MC || {}).budget) || 200000) / 200000)));
+  const LABEL = { enactPolicy: 'aprueba un decreto', submitBudget: 'presenta los presupuestos', makeDecision: 'toma una decisión de gobierno', resolveNewsOption: 'responde a la actualidad', updateMinister: 'cambia un ministro', abolishMinistry: 'suprime un ministerio', restoreMinistry: 'restaura un ministerio', 'MIN.act': 'pone en marcha una actuación', 'MIN.solve': 'resuelve un expediente' };
+  function describe(name, args) {
+    if (name === 'MIN.act') return 'aprueba «' + MIN.actTitle(args[0], +args[1]) + '»';
+    if (name === 'enactPolicy') return 'aprueba el decreto «' + String(args[1]).slice(0, 60) + '»';
+    if (LABEL[name]) return LABEL[name];
+    const a = AREA_OF[name]; return 'actúa en ' + (a ? areaName(MIN.visible().indexOf(a) >= 0 ? a : 'presidencia') : 'el Gobierno');
+  }
+  function feed(t) { C.feed.unshift({ d: gameState.daysInOffice || 0, t: String(t).slice(0, 160) }); if (C.feed.length > 25) C.feed.length = 25; }
+  function credit(pid, what, ok) { if (!ok) return; const p = player(pid); if (!p) return; p.n = (p.n || 0) + 1; feed(p.name + ' ' + what + '.'); meta(); }
+
+  // ---------- Consejo de Ministros: votaciones ----------
+  function openVote(key, title, options, action, pid, first) {
+    let v = C.votes.find(x => x.key === key);
+    if (!v) { v = { id: ++C.seq, key, title, options, action, votes: {}, until: Date.now() + 45000, by: pid }; C.votes.push(v); feed(nameOf(pid) + ' lleva al Consejo: ' + title + '.'); }
+    v.votes[pid] = first; resolveVotes(); meta();
+  }
+  function voteEvent(pid, i) {
+    const ev = gameState.activeDynamicEvent; if (!ev || !ev.options || !ev.options[i]) return;
+    const opts = ev.options.map((o, n) => String(o.text || o.label || o.title || ('Opción ' + (n + 1))).slice(0, 140));
+    openVote('event:' + (ev.id || ev.title), String(ev.title || 'Crisis'), opts, { event: ev.id || ev.title }, pid, i);
+  }
+  function cast(pid, id, i) { const v = C.votes.find(x => x.id === id); if (!v || !v.options[i]) return; v.votes[pid] = i; resolveVotes(); meta(); }
+  function resolveVotes() {
+    if (!isHost()) return;
+    C.votes.slice().forEach(v => {
+      if (v.action.event) { const ev = gameState.activeDynamicEvent; if (!ev || (ev.id || ev.title) !== v.action.event) { C.votes = C.votes.filter(x => x !== v); return; } }
+      const online = C.players.filter(p => p.on), n = online.length;
+      const count = v.options.map((_, i) => online.filter(p => v.votes[p.id] === i).length), voted = count.reduce((a, b) => a + b, 0);
+      const top = Math.max.apply(null, count), pres = v.votes[ownerId('presidencia')];
+      let win = count.findIndex(c => c > n / 2);
+      if (win < 0 && (voted >= n || Date.now() > v.until)) { const tied = count.map((c, i) => c === top ? i : -1).filter(i => i >= 0); win = tied.indexOf(pres) >= 0 ? pres : (top > 0 ? tied[0] : -2); }
+      if (win === -1) return;
+      C.votes = C.votes.filter(x => x !== v);
+      if (win === -2) { feed('Consejo sin votos: ' + v.title + ' queda sobre la mesa.'); return; }
+      feed('El Consejo decide sobre «' + v.title + '»: ' + v.options[win] + ' (' + count[win] + '/' + n + ').');
+      toast('<i class="fa-solid fa-gavel text-amber-400"></i> <b>Consejo:</b> ' + esc(v.title) + ' → ' + esc(v.options[win]), '#d9a726');
+      if (v.action.event) run('makeDecision', [win]);
+      else if (win === v.action.yes) run(v.action.fn, v.action.args);
+      soon(150);
+    });
+  }
+
+  // ---------- Peticiones de fondos a Hacienda ----------
+  function askFunds(pid, fn, args, amt) {
+    const key = fn + ':' + args.join(','); if (C.reqs.some(r => r.key === key)) return;
+    const what = fn === 'MIN.act' ? MIN.actTitle(args[0], +args[1]) : ((MIN.dossierInfo(args[0]) || {}).t || 'Expediente');
+    C.reqs.push({ id: ++C.seq, key, by: pid, fn, args, amt, what });
+    feed(nameOf(pid) + ' pide ' + amt.toLocaleString('es-ES') + ' M€ a Hacienda para «' + what + '».'); meta();
+  }
+  function answerFunds(pid, id, ok) {
+    const r = C.reqs.find(x => x.id === id); if (!r || (!has(pid, 'economia') && !has(pid, 'presidencia'))) return;
+    C.reqs = C.reqs.filter(x => x !== r);
+    if (ok) { const res = run(r.fn, r.args); if (res !== false) { credit(r.by, 'ejecuta «' + r.what + '» con visto bueno de Hacienda', true); } else feed('No se pudo ejecutar «' + r.what + '».'); }
+    else feed(nameOf(pid) + ' deniega los fondos para «' + r.what + '».');
+    meta(); soon(150);
+  }
+
+  // ---------- Estado compartido ----------
+  const SKIP = new Set(['mp', 'history', 'undoStack', 'timerInterval', 'activeTab']);
   const rep = function (k, v) { const raw = this[k]; if (raw instanceof Date) return { __d: raw.toISOString() }; if (this === gameState && SKIP.has(k)) return undefined; return v; };
   const rev = (k, v) => (v && typeof v === 'object' && v.__d ? new Date(v.__d) : v);
   const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
@@ -53,116 +203,260 @@
     const ds = new DecompressionStream('gzip'), w = ds.writable.getWriter(); w.write(unb64(d)); w.close();
     return new TextDecoder().decode(await new Response(ds.readable).arrayBuffer());
   }
-  const A = { id: 0, last: '', sending: false, t0: 0 };
-  const sig = () => { const g = gameState; try { return [g.daysInOffice, g.step, g.gameSpeed, g.treasury, JSON.stringify(g.metrics), JSON.stringify(g.budgetAllocation), g.activeDynamicEvent && g.activeDynamicEvent.id, g.activeNewsPopup && g.activeNewsPopup.title, g.decisionsThisWeek, g.currentDecisionIdx, g.goals && g.goals.capital, g.pgeActive, g.coupActive].join('|'); } catch (e) { return String(Math.random()); } };
-  async function sendSnap(force) {
-    if (role() !== 'host' || !MX().linked() || gameState.step < 4 || A.sending) return;
-    const sg = sig(), now = Date.now();
-    if (!force && sg === A.last && now - A.t0 < 6000) return;
-    A.sending = true;
+  const TX = { id: 0, last: '', t: 0, busy: false, force: false, timer: null };
+  const sig = () => { const g = gameState; try { return JSON.stringify([g.daysInOffice, g.step, g.gameSpeed, g.treasury, g.metrics, g.budgetAllocation, g.activeDynamicEvent && g.activeDynamicEvent.id, g.activeNewsPopup && g.activeNewsPopup.title, g.decisionsThisWeek, g.currentDecisionIdx, g.ministers, g.abolished, g.min && [g.min.dos, g.min.cd], g.goals && g.goals.capital, g.pgeActive, g.coupActive, g.latestNews]); } catch (e) { return String(Math.random()); } };
+  function soon(ms) { TX.force = true; if (!TX.timer) TX.timer = setTimeout(() => { TX.timer = null; snap(); }, ms || 150); }
+  async function snap() {
+    if (!isHost() || !C.started || TX.busy || !C.link || !C.link.open || gameState.step < 4 || C.players.filter(p => p.on).length < 2) return;
+    const now = Date.now(), sg = sig(), force = TX.force;
+    if (!force && ((sg === TX.last && now - TX.t < 12000) || now - TX.t < 2200)) return;   // ahorra cuota del plan gratuito
+    TX.busy = true; TX.force = false;
     try {
-      const str = JSON.stringify(gameState, rep), p = await pack(str), id = ++A.id, n = Math.ceil(p.d.length / 30000);
-      for (let i = 0; i < n; i++) MX().tx({ t: 'co', k: 'snap', id, i, n, z: p.z, d: p.d.slice(i * 30000, (i + 1) * 30000) });
-      A.last = sg; A.t0 = now;
-    } catch (e) { console.error('coop snap', e); } finally { A.sending = false; }
+      const p = await pack(JSON.stringify(gameState, rep)), id = ++TX.id, n = Math.ceil(p.d.length / 60000);
+      for (let i = 0; i < n; i++) send({ k: 'snap', id, i, n, z: p.z, d: p.d.slice(i * 60000, (i + 1) * 60000) });
+      TX.last = sg; TX.t = now; TX.size = p.d.length;
+    } catch (e) { console.error('coop snap', e); } finally { TX.busy = false; }
   }
-  const RX = { id: 0, parts: {}, n: 0, got: 0, edit: 0 };
+  const RX = { id: 0, parts: [], got: 0, edit: 0, pend: {}, tries: 0 };
   async function onSnap(d) {
-    if (role() !== 'guest') return;
-    if (d.id !== RX.id) { RX.id = d.id; RX.parts = {}; RX.n = d.n; RX.got = 0; }
-    if (!RX.parts[d.i]) { RX.parts[d.i] = d.d; RX.got++; }
-    if (RX.got < RX.n) return;
-    const txt = []; for (let i = 0; i < RX.n; i++) txt.push(RX.parts[i]); RX.parts = {};
-    if (Date.now() - RX.edit < 700) return;   // estás moviendo un control: no se te pisa en ese momento
+    if (d.id !== RX.id) { RX.id = d.id; RX.parts = []; RX.got = 0; }
+    if (RX.parts[d.i] == null) { RX.parts[d.i] = d.d; RX.got++; }
+    if (RX.got < d.n) return;
+    const txt = RX.parts.join(''); RX.parts = []; RX.got = 0; RX.id = 0;
+    if (Date.now() - RX.edit < 900) return;   // estás moviendo un control: no se te pisa
     try {
-      const snap = JSON.parse(await unpack(d.z, txt.join('')), rev), keep = { mp: gameState.mp, activeTab: gameState.activeTab };
-      Object.keys(snap).forEach(k => { if (!SKIP.has(k)) gameState[k] = snap[k]; });
-      gameState.mp = keep.mp; gameState.activeTab = keep.activeTab || snap.activeTab || 'main';
-      const ov = document.getElementById('co-wait'); if (ov) ov.remove();
-      try { render(); } catch (e) { console.error(e); }
+      const s = JSON.parse(await unpack(d.z, txt), rev);
+      if (!isGuest()) return;
+      const first = !C.synced; C.synced = true;
+      if (first) { NET().hideLobby(); if (gameState.timerInterval) { clearInterval(gameState.timerInterval); gameState.timerInterval = null; } gameState.activeTab = 'min'; }
+      const scroll = [window.scrollY, (document.getElementById('app') || {}).scrollTop || 0];
+      const focus = document.activeElement && document.activeElement.id === 'co-msg' ? document.activeElement.value : null;
+      Object.keys(s).forEach(k => { if (!SKIP.has(k)) gameState[k] = s[k]; });
+      depth++; try { render(); } finally { depth--; }
+      window.scrollTo(0, scroll[0]); const a = document.getElementById('app'); if (a) a.scrollTop = scroll[1];
+      if (focus != null) { const i = document.getElementById('co-msg'); if (i) { i.value = focus; i.focus(); } }
+      ui();
     } catch (e) { console.error('coop apply', e); }
   }
+  function pub() { return { k: 'meta', players: C.players, assign: C.assign, votes: C.votes.map(v => ({ id: v.id, title: v.title, options: v.options, votes: v.votes, left: Math.max(0, v.until - Date.now()) })), reqs: C.reqs.map(r => ({ id: r.id, by: r.by, amt: r.amt, what: r.what })), chat: C.chat.slice(-30), feed: C.feed.slice(0, 15), opts: C.opts, started: C.started, country: country(), diff: gameState.difficulty || 'normal' }; }
+  function meta() { if (isHost()) { send(pub()); refresh(); } }
+  function refresh() { ui(); if (NET().lobbyOpen()) render(); else if (gameState.activeTab === 'co' || gameState.activeTab === 'min') { depth++; try { render(); } finally { depth--; } } }
 
-  // ---------- Acciones ----------
-  function block(a) { toast('<i class="fa-solid fa-lock text-amber-400"></i> <b>' + AREAS[a][0] + '</b> es cartera de ' + (owner(a) === 'host' ? 'el anfitrión' : 'el invitado') + (owner(a) !== role() ? ' (' + esc(other()) + ')' : '') + '. Habladlo o cambiad el reparto en Multijugador.', '#d9a726'); }
-  const pend = {};
-  function wrap(fn) {
-    const o = window[fn]; if (typeof o !== 'function') return;
-    window[fn] = function () {
-      const m = co(); if (!m) return o.apply(this, arguments);
-      const a = AREA_OF[fn];
-      if (role() === 'host') {
-        if (FROM.guest) { if (a && owner(a) !== 'guest') return; const r = o.apply(this, arguments); setTimeout(() => sendSnap(true), 50); return r; }
-        if (a && owner(a) !== 'host') return block(a);
-        const r = o.apply(this, arguments); setTimeout(() => sendSnap(true), 50); return r;
-      }
-      // invitado
-      if (a && owner(a) !== 'guest') return block(a);
-      if (fn === 'setGameSpeed' && !(window.event && window.event.isTrusted)) return;   // solo órdenes de una persona, no del motor
-      if (!m.linked) return toast('Sin conexión con el anfitrión.', '#ef4444');
-      const args = Array.prototype.slice.call(arguments).filter(x => ['string', 'number', 'boolean'].indexOf(typeof x) >= 0);
-      if (fn === 'updateBudgetCategory') {   // deslizadores: se aplica al momento y se envía el último valor
-        RX.edit = Date.now(); o.apply(this, arguments); clearTimeout(pend[args[0]]);
-        pend[args[0]] = setTimeout(() => MX().tx({ t: 'co', k: 'act', fn, args }), 250); return;
-      }
-      MX().tx({ t: 'co', k: 'act', fn, args });
-    };
+  // ---------- Red ----------
+  function send(o) { if (C.link && C.link.open) C.link.send(Object.assign({ from: PID }, o)); }
+  function openCloud(code, role) {
+    return new Promise((res, rej) => NET().loadSb(() => {
+      try {
+        const R = NET().RELAY, url = (R.url || '').trim().replace(/^(https?:\/\/[^\/]+).*$/i, '$1');
+        const sb = window.supabase.createClient(url, R.key.trim()), ch = sb.channel('moncloa-co-' + code, { config: { broadcast: { self: false }, presence: { key: PID } } });
+        const L = { open: false, send: o => ch.send({ type: 'broadcast', event: 'c', payload: o }), close: () => { L.open = false; try { sb.removeChannel(ch); } catch (e) { /* cerrado */ } } };
+        ch.on('broadcast', { event: 'c' }, m => recv(m.payload));
+        ch.on('presence', { event: 'sync' }, () => presence(Object.keys(ch.presenceState())));
+        ch.subscribe(st => { if (st === 'SUBSCRIBED') { L.open = true; ch.track({ at: Date.now() }); res(L); } else if (st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') { L.open = false; C.err = 'No se pudo conectar con la nube. Revisa que el proyecto de Supabase no esté en pausa, o usa la conexión directa.'; refresh(); } });
+      } catch (e) { rej(e); }
+    }));
   }
-  function onAct(d) {
-    if (role() !== 'host' || typeof d.fn !== 'string') return;
-    if (SHARED.indexOf(d.fn) < 0 && !AREA_OF[d.fn]) return;
-    const a = AREA_OF[d.fn]; if (a && owner(a) !== 'guest') return;
-    const args = (Array.isArray(d.args) ? d.args : []).filter(x => ['string', 'number', 'boolean'].indexOf(typeof x) >= 0).slice(0, 4);
-    FROM.guest = true; try { window[d.fn].apply(null, args); } catch (e) { console.error(e); } finally { FROM.guest = false; }
-    sendSnap(true);
+  function openDirect(code, role) {
+    return new Promise((res, rej) => NET().loadPeer(() => {
+      const hostId = 'moncloa-co-' + code, peer = role === 'host' ? new window.Peer(hostId) : new window.Peer(), conns = [];
+      const L = { open: false, send: o => conns.forEach(c => { if (c.open) c.send(o); }), close: () => { L.open = false; peer.destroy(); } };
+      const attach = c => {
+        c.on('open', () => { conns.push(c); L.open = true; if (role === 'guest') hello(); });
+        c.on('data', o => { if (o && typeof o === 'object') { if (role === 'host') { c.pid = c.pid || o.from; if (o.from !== c.pid) return; } recv(o); if (role === 'host' && o.k === 'chat') meta(); } });
+        c.on('close', () => { conns.splice(conns.indexOf(c), 1); if (role === 'host') drop(c.pid); else { L.open = false; lost(); } });
+      };
+      peer.on('open', () => { if (role === 'host') { L.open = true; res(L); } else { attach(peer.connect(hostId, { reliable: true })); res(L); } });
+      if (role === 'host') peer.on('connection', attach);
+      peer.on('error', e => { C.err = e.type === 'peer-unavailable' ? 'No existe ninguna sala con ese código.' : 'Error de conexión directa (' + e.type + ').'; refresh(); });
+    }));
   }
-
-  // ---------- Mensajes ----------
-  window.COOP = {
-    onData(d) {
-      if (d.k === 'snap') return onSnap(d);
-      if (d.k === 'act') return onAct(d);
-      if (d.k === 'areas' && role() === 'guest' && d.a && typeof d.a === 'object') { const m = S(); m.areas = {}; Object.keys(AREAS).forEach(k => { m.areas[k] = d.a[k] === 'guest' ? 'guest' : 'host'; }); render(); return; }
-      if (d.k === 'need' && role() === 'host') { sendSnap(true); const m = S(); if (m && m.areas) MX().tx({ t: 'co', k: 'areas', a: m.areas }); }
-    },
-    start() {
-      const m = co(); if (!m) return;
-      if (role() === 'host') { areas(); MX().tx({ t: 'co', k: 'areas', a: m.areas }); sendSnap(true); }
-      else { MX().tx({ t: 'co', k: 'need' }); }
-    },
-    set(a, who) { const m = co(); if (!m || role() !== 'host' || !AREAS[a]) return; areas()[a] = who; m.areasSet = true; MX().tx({ t: 'co', k: 'areas', a: m.areas }); render(); },
-    swap() { const m = co(); if (!m || role() !== 'host') return; Object.keys(AREAS).forEach(a => { areas()[a] = owner(a) === 'host' ? 'guest' : 'host'; }); m.areasSet = true; MX().tx({ t: 'co', k: 'areas', a: m.areas }); render(); },
-    panel() {
-      const m = co(), me = role(), host = me === 'host';
-      const row = a => { const w = owner(a), mineA = w === me; return '<div class="flex items-center gap-3 p-2 rounded border ' + (mineA ? 'border-emerald-600 bg-emerald-900/20' : 'border-slate-700') + '"><div class="flex-1"><b>' + AREAS[a][0] + '</b><div class="text-[11px] text-slate-400">' + AREAS[a][1] + '</div></div>'
-        + (host ? '<button class="hoi-button px-2 py-1 rounded text-[11px]" onclick="COOP.set(\'' + a + '\',\'' + (w === 'host' ? 'guest' : 'host') + '\')">' + (w === 'host' ? 'La llevo yo → pasar' : esc(other()) + ' → quedármela') + '</button>' : '<span class="text-[11px] ' + (mineA ? 'text-emerald-400' : 'text-slate-400') + '">' + (mineA ? 'TUYA' : 'de ' + esc(other())) + '</span>') + '</div>'; };
-      return '<div class="hoi-box p-5 rounded-xl space-y-4 font-hoi-tech"><h3 class="font-hoi-header text-2xl text-amber-400"><i class="fa-solid fa-people-group mr-2"></i>GOBIERNO COMPARTIDO</h3>'
-        + '<p class="text-xs text-slate-300 font-sans">Gobernáis <b>' + esc((window.MC && MC.t && MC.t.nation) || 'el país') + '</b> a medias con <b>' + esc(other()) + '</b>' + (m.linked ? '' : ' <b class="text-red-400">(sin conexión)</b>') + '. ' + (host ? 'Tú llevas la partida (el tiempo corre aquí) y repartes las carteras.' : 'El anfitrión lleva la partida; tú decides en tus carteras y ves todo lo demás.') + ' Las decisiones semanales, los eventos y la velocidad del tiempo los puede usar cualquiera de los dos.</p>'
-        + '<div class="space-y-2">' + Object.keys(AREAS).map(row).join('') + '</div>'
-        + (host ? '<div class="flex gap-2"><button class="hoi-button px-3 py-1 rounded text-xs" onclick="COOP.swap()">Intercambiar todas</button></div>' : '')
-        + '<p class="text-[11px] text-slate-500 font-sans">Los ministerios se reparten por carteras. Quien tiene «Ministerios y nombramientos» puede suprimir o restaurar ministerios. Si cae la conexión, el anfitrión sigue jugando y el invitado vuelve a ver el estado al reconectar.</p></div>';
+  function presence(keys) {
+    if (isHost()) { let ch = false; C.players.forEach(p => { if (p.id === PID) return; const on = keys.indexOf(p.id) >= 0; if (p.on !== on) { p.on = on; ch = true; feed(p.name + (on ? ' vuelve a la sala.' : ' se desconecta; sus carteras pasan temporalmente a Presidencia.')); } }); if (ch) meta(); }
+    else if (isGuest()) { const h = hostP(); if (h && keys.indexOf(h.id) < 0) lost(); else if (!C.lastHost || Date.now() - C.lastHost > 8000) hello(); }
+  }
+  function drop(pid) { const p = player(pid); if (p) { p.on = false; feed(p.name + ' se desconecta.'); meta(); } }
+  function lost() { if (!isGuest()) return; C.lastHost = 0; C.err = 'Sin conexión con el anfitrión. Reintentando…'; ui(); }
+  function hello() { send({ k: 'hello', u: userName(), c: country() }); }
+  function recv(m) {
+    if (!C.on || !m || typeof m.k !== 'string' || typeof m.from !== 'string' || m.from === PID) return;
+    if (isHost()) {
+      if (m.k === 'hello') {
+        let p = player(m.from), fresh = !p;
+        if (!p) { if (C.players.length >= MAX) return send({ k: 'full', to: m.from }); p = { id: m.from, name: '', on: true, n: 0 }; C.players.push(p); }
+        const wasOff = !p.on; p.on = true; p.seen = Date.now(); p.name = String(m.u || 'Jugador').slice(0, 16);
+        if (fresh) { distribute(); feed(p.name + ' se une al Gobierno.'); toast('<b>' + esc(p.name) + '</b> se une al Gobierno.', '#10b981'); }
+        if (fresh || wasOff) { TX.force = true; } meta(); soon(300); return;
+      }
+      const p = player(m.from); if (!p) return; p.seen = Date.now(); if (!p.on) { p.on = true; meta(); }
+      if (m.k === 'act' && typeof m.fn === 'string' && C.started) { const a = clean(Array.isArray(m.args) ? m.args : []); if (a) execute(m.from, m.fn, a); }
+      else if (m.k === 'vote') cast(m.from, +m.id, +m.i);
+      else if (m.k === 'funds') answerFunds(m.from, +m.id, !!m.ok);
+      else if (m.k === 'chat') addChat(m.from, m.t);
+      else if (m.k === 'need') { if (Date.now() - TX.t > 1500) soon(200); }
+      else if (m.k === 'bye') { C.players = C.players.filter(x => x.id !== m.from); feed(p.name + ' abandona el Gobierno.'); distribute(); meta(); }
+      return;
     }
+    // invitado: solo se obedece al anfitrión
+    if (m.k === 'full' && m.to === PID) { C.err = 'La sala está completa (máximo 4 jugadores).'; leave(true); return; }
+    if (m.k === 'meta' && Array.isArray(m.players)) {
+      const h = m.players.find(p => p.host); if (!h || h.id !== m.from) return;
+      if (m.country && m.country !== country() && typeof window.switchCountry === 'function') {
+        if ((window.COUNTRIES || []).some(c => c.id === m.country)) { store.set('coop_auto', JSON.stringify({ code: C.code, t: C.t })); window.switchCountry(m.country); }
+        return;
+      }
+      C.lastHost = Date.now(); C.err = '';
+      if (!m.players.some(p => p.id === PID) && m.players.length < MAX && Date.now() - (RX.hi || 0) > 3000) { RX.hi = Date.now(); hello(); }   // el anfitrión reabrió la sala
+      const nChat = (m.chat || []).length && C.chat.length && m.chat[m.chat.length - 1].id !== C.chat[C.chat.length - 1].id;
+      C.players = m.players; C.assign = m.assign || {}; C.reqs = m.reqs || []; C.chat = m.chat || []; C.feed = m.feed || []; C.opts = m.opts || C.opts; C.started = !!m.started;
+      C.votes = (m.votes || []).map(v => Object.assign(v, { until: Date.now() + v.left }));
+      if (typeof m.diff === 'string' && !C.synced) gameState.difficulty = m.diff;
+      if (nChat && gameState.activeTab !== 'co') C.unread++;
+      if (C.started && !C.synced && Date.now() - (RX.asked || 0) > 3000) { RX.asked = Date.now(); send({ k: 'need' }); }
+      refresh(); return;
+    }
+    if (m.k === 'snap' && hostP() && hostP().id === m.from) { C.lastHost = Date.now(); onSnap(m); }
+    if (m.k === 'end' && hostP() && hostP().id === m.from) { toast('El anfitrión ha cerrado la sala.', '#ef4444'); leave(true); }
+  }
+  async function connect(role, code, t) {
+    Object.assign(C, { on: true, role, code, t, err: '', synced: false, started: false, votes: [], reqs: [], chat: [], feed: [], assign: {}, players: [] });
+    if (role === 'host') { C.players = [{ id: PID, name: userName(), on: true, host: true, n: 0 }]; distribute(); }
+    store.set('coop_sess', JSON.stringify({ role, code, t }));
+    refresh();
+    try { C.link = await (t === 'directa' ? openDirect : openCloud)(code, role); if (role === 'guest' && C.link.open) hello(); refresh(); }
+    catch (e) { console.error(e); C.err = 'No se pudo conectar.'; refresh(); }
+  }
+  function leave(silent) {
+    if (!silent && C.on) send(isHost() ? { k: 'end' } : { k: 'bye' });
+    const l = C.link, wasGuestPlaying = isGuest() && C.synced; C.on = false; C.link = null; C.role = null; store.set('coop_sess', null);
+    setTimeout(() => { try { if (l) l.close(); } catch (e) { /* cerrado */ } }, 300);
+    if (wasGuestPlaying) { C.noSave = true; location.hash = ''; location.reload(); return; }
+    ui(); render();
+  }
+  setInterval(() => {
+    if (!C.on) return;
+    if (isHost()) { resolveVotes(); snap(); if (C.votes.length) ui(); if (Date.now() - (TX.meta || 0) > 5000) { TX.meta = Date.now(); send(pub()); } }
+    else { if (!C.lastHost || Date.now() - C.lastHost > 12000) { if (C.link && C.link.open) hello(); if (C.lastHost) { C.err = 'El anfitrión no responde…'; ui(); } } if (C.votes.length) ui(); }
+  }, 1000);
+
+  // ---------- Chat ----------
+  function addChat(pid, t) { t = String(t || '').trim().slice(0, 200); if (!t) return; C.chat.push({ id: ++C.seq, by: pid, t }); if (C.chat.length > 40) C.chat.shift(); if (pid !== PID && gameState.activeTab !== 'co') { C.unread++; toast('<i class="fa-solid fa-comment"></i> <b>' + esc(nameOf(pid)) + ':</b> ' + esc(t), colorOf(pid)); } meta(); }
+
+  // ---------- Interfaz ----------
+  const css = document.createElement('style');
+  css.textContent = '#co-dock{position:fixed;left:12px;bottom:12px;z-index:99989;display:flex;flex-direction:column;gap:8px;width:min(340px,calc(100vw - 24px));max-height:62vh;overflow:auto;font-family:"Chakra Petch",sans-serif;pointer-events:none}#co-dock>*{pointer-events:auto}.co-box{background:#0b1114f2;border:1px solid #d9a726;border-radius:12px;padding:10px;color:#e2e8f0;font-size:12px;box-shadow:0 10px 30px rgba(0,0,0,.6)}.co-btn{background:#1b242b;border:1px solid #3d4f59;border-radius:7px;padding:6px 9px;color:#e2e8f0;font-size:11px;cursor:pointer;text-align:left}.co-btn:hover{border-color:#d9a726}.co-btn.on{background:#d9a726;color:#111;border-color:#d9a726}.co-pill{align-self:flex-start;background:#11171b;border:1px solid #38bdf8;border-radius:999px;padding:7px 13px;color:#e2e8f0;font-size:11px;cursor:pointer}#co-wait{position:fixed;inset:0;z-index:99980;background:#050b14f5;display:flex;align-items:center;justify-content:center;padding:20px;color:#e2e8f0;text-align:center;font-family:"Chakra Petch",sans-serif}';
+  document.head.appendChild(css);
+  const lastHtml = {};
+  function put(id, html, parent) {
+    let e = document.getElementById(id);
+    if (!html) { if (e) e.remove(); delete lastHtml[id]; return; }
+    if (!e) { e = document.createElement('div'); e.id = id; (parent || document.body).appendChild(e); delete lastHtml[id]; }
+    if (lastHtml[id] !== html) { e.innerHTML = html; lastHtml[id] = html; }
+  }
+  function votesHtml() {
+    return C.votes.map(v => '<div class="co-box space-y-2"><div><i class="fa-solid fa-gavel text-amber-400 mr-1"></i><b>CONSEJO DE MINISTROS</b> <span class="text-slate-400" data-vote="' + v.id + '"></span></div><div>' + esc(v.title) + '</div><div class="flex flex-col gap-1">'
+      + v.options.map((o, i) => '<button type="button" class="co-btn' + (v.votes[PID] === i ? ' on' : '') + '" onclick="COOP.vote(' + v.id + ',' + i + ')">' + esc(o) + ' <b>' + Object.keys(v.votes).filter(k => v.votes[k] === i).map(k => '●').join('') + '</b></button>').join('') + '</div></div>').join('');
+  }
+  function reqsHtml() {
+    const can = has(PID, 'economia') || has(PID, 'presidencia');
+    return C.reqs.filter(r => can || r.by === PID).map(r => '<div class="co-box space-y-1"><div><i class="fa-solid fa-sack-dollar text-emerald-400 mr-1"></i><b>' + esc(nameOf(r.by)) + '</b> pide <b>' + r.amt.toLocaleString('es-ES') + ' M€</b> para «' + esc(r.what) + '»</div>'
+      + (can ? '<div class="flex gap-2"><button type="button" class="co-btn" onclick="COOP.funds(' + r.id + ',1)">Conceder</button><button type="button" class="co-btn" onclick="COOP.funds(' + r.id + ',0)">Denegar</button></div>' : '<div class="text-slate-400">Esperando a Hacienda…</div>') + '</div>').join('');
+  }
+  function ui() {
+    const playing = C.on && !NET().lobbyOpen() && (isHost() ? C.started : C.synced);
+    if (!playing) put('co-dock', '');
+    else put('co-dock', votesHtml() + reqsHtml() + '<button type="button" class="co-pill" onclick="switchTab(\'co\')"><i class="fa-solid fa-people-group mr-1"></i>' + C.players.filter(p => p.on).length + ' en el Gobierno' + (C.unread ? ' · <b style="color:#f87171">' + C.unread + ' mensajes</b>' : '') + (C.err ? ' · <b style="color:#f87171">' + esc(C.err) + '</b>' : '') + '</button>');
+    C.votes.forEach(v => { const e = document.querySelector('[data-vote="' + v.id + '"]'); if (e) e.textContent = '· ' + Math.max(0, Math.round((v.until - Date.now()) / 1000)) + ' s'; });
+    // el invitado espera mientras el presidente forma gobierno
+    put('co-wait', isGuest() && C.started && !C.synced && !NET().lobbyOpen() ? '<div class="co-box" style="max-width:440px"><div class="text-3xl mb-2"><i class="fa-solid fa-landmark text-amber-400"></i></div><b>FORMANDO GOBIERNO</b><p>El anfitrión está cerrando escaños, pactos e investidura. Tu despacho se abrirá en cuanto empiece la legislatura.</p><button type="button" class="co-btn" onclick="COOP.leave()">Salir</button></div>' : '');
+  }
+  const chip = p => '<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px]" style="border-color:' + colorOf(p.id) + ';color:' + colorOf(p.id) + '">' + (p.on ? '●' : '○') + ' ' + esc(p.name) + (p.id === PID ? ' (tú)' : '') + (p.host ? ' ★' : '') + '</span>';
+  function assignHtml() {
+    return '<div class="grid grid-cols-1 md:grid-cols-2 gap-1">' + areas().map(a => {
+      const w = ownerId(a), off = gameState.abolished && gameState.abolished[a];
+      return '<div class="flex items-center gap-2 border border-slate-700 rounded p-1.5 text-[11px]"><span class="flex-1 text-left" style="' + (off ? 'text-decoration:line-through;opacity:.6' : '') + '">' + esc(areaName(a)) + '</span>'
+        + (isHost() ? '<select class="bg-slate-950 border border-slate-600 rounded p-1 text-[11px]" style="color:' + colorOf(w) + '" onchange="COOP.assign(\'' + a + '\',this.value)">' + C.players.filter(p => p.on).map(p => '<option value="' + p.id + '"' + (p.id === w ? ' selected' : '') + '>' + esc(p.name) + '</option>').join('') + '</select>' : '<b style="color:' + colorOf(w) + '">' + esc(nameOf(w)) + (w === PID ? ' (tú)' : '') + '</b>') + '</div>';
+    }).join('') + '</div>';
+  }
+  const optsHtml = () => '<div class="flex gap-2 flex-wrap">' + [['vote', 'Crisis, supresiones y elecciones se votan'], ['funds', 'Gastos grandes piden permiso a Hacienda']].map(o => '<button type="button" class="co-btn' + (C.opts[o[0]] ? ' on' : '') + '" ' + (isHost() ? 'onclick="COOP.opt(\'' + o[0] + '\')"' : 'disabled') + '>' + (C.opts[o[0]] ? '✔ ' : '✖ ') + o[1] + '</button>').join('') + '</div>';
+  function panel() {
+    if (!C.on) return '<div class="hoi-box p-5 rounded-xl font-hoi-tech text-sm">No estás en una sala cooperativa. Vuelve a la pantalla de inicio (recarga la página) y elige <b>Cooperativo (2–4)</b>.</div>';
+    C.unread = 0;
+    return '<div class="space-y-3 font-hoi-tech"><div class="hoi-box p-4 rounded-xl space-y-2"><h3 class="font-hoi-header text-2xl text-amber-400"><i class="fa-solid fa-people-group mr-2"></i>GOBIERNO COMPARTIDO · SALA ' + esc(C.code) + '</h3><div class="flex gap-2 flex-wrap">' + C.players.map(chip).join('') + '</div><div class="text-[11px] text-slate-400">Acciones realizadas: ' + C.players.map(p => esc(p.name) + ' ' + (p.n || 0)).join(' · ') + '</div>' + (C.err ? '<div class="text-rose-400 text-xs">' + esc(C.err) + '</div>' : '') + '</div>'
+      + '<div class="hoi-box p-4 rounded-xl space-y-2"><div class="text-[11px] text-amber-400 tracking-wider">REPARTO DE CARTERAS</div>' + assignHtml() + (isHost() ? '<button type="button" class="co-btn" onclick="COOP.redistribute()">Repartir automáticamente</button>' : '') + optsHtml() + '</div>'
+      + '<div class="hoi-box p-4 rounded-xl space-y-2"><div class="text-[11px] text-amber-400 tracking-wider">CHAT DEL CONSEJO</div><div class="space-y-1 text-[12px] font-sans" style="max-height:180px;overflow:auto">' + (C.chat.slice(-15).map(c => '<div><b style="color:' + colorOf(c.by) + '">' + esc(nameOf(c.by)) + ':</b> ' + esc(c.t) + '</div>').join('') || '<span class="text-slate-500">Sin mensajes.</span>') + '</div><div class="flex gap-2"><input id="co-msg" maxlength="200" class="flex-1 bg-slate-950 border border-slate-700 rounded p-2 text-xs" placeholder="Escribe y pulsa Intro" onkeydown="if(event.key===\'Enter\')COOP.say()"><button type="button" class="co-btn" onclick="COOP.say()">Enviar</button></div></div>'
+      + '<div class="hoi-box p-4 rounded-xl space-y-1"><div class="text-[11px] text-amber-400 tracking-wider">ACTIVIDAD</div>' + C.feed.slice(0, 12).map(f => '<div class="text-[11px] font-sans text-slate-300">Día ' + f.d + ' · ' + esc(f.t) + '</div>').join('') + '</div>'
+      + '<button type="button" class="co-btn" onclick="COOP.leave()">' + (isHost() ? 'Cerrar sala' : 'Abandonar el Gobierno') + '</button></div>';
+  }
+  const L = { t: 'nube', code: '' };
+  try { const q = /^#coop=([A-Z0-9]{5})(-d)?/i.exec(location.hash); if (q) { L.code = q[1].toUpperCase(); if (q[2]) L.t = 'directa'; setTimeout(() => NET().lobby('coop'), 0); } } catch (e) { /* sin enlace */ }
+  function lobbyHtml() {
+    const back = '<button type="button" onclick="COOP.back()" class="hoi-button px-3 py-1.5 rounded text-xs text-slate-300 self-start"><i class="fa-solid fa-chevron-left mr-1"></i>Volver</button>';
+    if (!C.on) {
+      let prev = null; try { prev = JSON.parse(store.get('coop_sess') || 'null'); } catch (e) { /* nada */ }
+      return back + '<div class="lb-label">Cooperativo · de 2 a 4 jugadores gobiernan ' + esc(((window.MC || {}).t || {}).nation || 'el mismo país') + '</div>'
+        + '<p class="text-xs text-slate-300 font-sans">Uno crea la sala y preside. Los demás entran con el código. Los ministerios se reparten y cada jugador decide en los suyos desde su pantalla.</p>'
+        + '<div class="flex gap-2">' + [['nube', 'Nube (recomendada)'], ['directa', 'Directa (sin servidor)']].map(o => '<button type="button" class="co-btn' + (L.t === o[0] ? ' on' : '') + '" onclick="COOP.transport(\'' + o[0] + '\')">' + o[1] + '</button>').join('') + '</div>'
+        + '<div class="flex gap-2 flex-wrap items-center"><button type="button" class="hoi-button-gold px-5 py-2.5 rounded-lg text-sm" onclick="COOP.create()"><i class="fa-solid fa-plus mr-2"></i>Crear sala</button><input id="co-code" maxlength="5" value="' + esc(L.code) + '" placeholder="CÓDIGO" class="lb-input" style="width:150px;text-transform:uppercase;letter-spacing:.2em" oninput="COOP.codeIn(this.value)"><button type="button" class="hoi-button px-5 py-2.5 rounded-lg text-sm" onclick="COOP.join()">Unirse</button></div>'
+        + (prev ? '<button type="button" class="co-btn" onclick="COOP.resume()">' + (prev.role === 'host' ? 'Reabrir mi sala ' : 'Volver a la sala ') + esc(prev.code) + '</button>' : '') + '<div class="lb-err">' + esc(C.err) + '</div>';
+    }
+    const url = location.origin + location.pathname + '#coop=' + C.code + (C.t === 'directa' ? '-d' : ''), n = C.players.filter(p => p.on).length;
+    return '<div class="text-center"><div class="lb-label">Sala cooperativa</div><div class="lb-cn" style="font-size:52px;letter-spacing:.35em;color:#f5cf68">' + esc(C.code) + '</div>' + (isHost() ? '<button type="button" class="hoi-button px-3 py-1.5 rounded text-xs" onclick="MP.copy(\'' + esc(url) + '\')"><i class="fa-solid fa-link mr-1"></i>Copiar enlace de invitación</button>' : '') + '</div>'
+      + (C.players.length ? '<div class="flex gap-2 flex-wrap justify-center">' + C.players.map(chip).join('') + '</div><div class="lb-label">Carteras</div>' + assignHtml() + optsHtml() : '<div class="text-center text-sm text-slate-300">Conectando…</div>')
+      + '<div class="lb-err text-center">' + esc(C.err) + '</div><div class="flex gap-2 justify-center flex-wrap">'
+      + (isHost() ? '<button type="button" ' + (n < 2 ? 'disabled' : '') + ' class="hoi-button-gold px-5 py-2.5 rounded-lg text-sm ' + (n < 2 ? 'opacity-50' : '') + '" onclick="COOP.begin()"><i class="fa-solid fa-play mr-2"></i>' + (n < 2 ? 'Esperando jugadores…' : 'Empezar (' + n + ' jugadores)') + '</button>' : '<span class="text-xs text-slate-400">' + (C.players.length ? 'Esperando a que el anfitrión empiece…' : '') + '</span>')
+      + (isHost() && hasSave() ? '<button type="button" class="hoi-button px-4 py-2 rounded text-xs" onclick="COOP.continueSaved()"><i class="fa-solid fa-folder-open mr-1"></i>Continuar mi partida guardada</button>' : '')
+      + '<button type="button" class="hoi-button px-4 py-2 rounded text-xs" onclick="COOP.leave()">Salir</button></div>';
+  }
+  const newCode = () => { const a = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; const u = new Uint8Array(5); crypto.getRandomValues(u); return Array.from(u, x => a[x % a.length]).join(''); };
+
+  const hasSave = () => { try { return !!localStorage.getItem(SAVE_KEY); } catch (e) { return false; } };
+  window.COOP = {
+    continueSaved: () => { if (!isHost()) return; depth++; try { loadGame(); } finally { depth--; } if (gameState.step < 4) return; C.started = true; NET().hideLobby(); render(); meta(); soon(200); },
+    panel, lobbyHtml,
+    ownerInfo: a => C.on && C.players.length ? { name: nameOf(ownerId(a)), color: colorOf(ownerId(a)), mine: ownerId(a) === PID } : null,
+    transport: t => { L.t = t; render(); },
+    codeIn: v => { L.code = String(v).toUpperCase(); },
+    create: () => { if (NET().needUser()) connect('host', newCode(), L.t); },
+    join: () => { if (!NET().needUser()) return; const c = (L.code || '').trim().toUpperCase(); if (c.length !== 5) { C.err = 'El código tiene 5 caracteres.'; render(); return; } connect('guest', c, L.t); },
+    resume: () => { try { const p = JSON.parse(store.get('coop_sess')); connect(p.role, p.code, p.t); } catch (e) { /* sin sesión */ } },
+    back: () => { if (C.on) leave(); NET().lobby('home'); },
+    leave: () => leave(false),
+    begin: () => { if (!isHost() || C.players.filter(p => p.on).length < 2) return; C.started = true; meta(); NET().start(); setTimeout(() => { ui(); soon(100); }, 50); },
+    assign: (a, pid) => { if (!isHost() || areas().indexOf(a) < 0 || !player(pid)) return; C.assign[a] = pid; meta(); },
+    redistribute: () => { if (isHost()) { distribute(); meta(); } },
+    opt: k => { if (isHost() && k in C.opts) { C.opts[k] = !C.opts[k]; meta(); } },
+    vote: (id, i) => { if (isHost()) cast(PID, id, i); else { const v = C.votes.find(x => x.id === id); if (v) v.votes[PID] = i; send({ k: 'vote', id, i }); ui(); } },
+    funds: (id, ok) => { if (isHost()) answerFunds(PID, id, !!ok); else send({ k: 'funds', id, ok: !!ok }); },
+    say: () => { const i = document.getElementById('co-msg'); if (!i) return; const t = i.value.trim(); if (!t) return; i.value = ''; if (isHost()) addChat(PID, t); else send({ k: 'chat', t }); },
+    info: () => ({ on: C.on, role: C.role, code: C.code, players: C.players, assign: C.assign, votes: C.votes, reqs: C.reqs, chat: C.chat, feed: C.feed, synced: C.synced, started: C.started, pid: PID, size: TX.size, err: C.err }),
+    ownerId
   };
 
   // ---------- Enganches ----------
-  Object.keys(AREA_OF).concat(SHARED).forEach(wrap);
+  ALL.forEach(wrap);
   const _gt = window.gameTick;
-  if (typeof _gt === 'function') gameTick = function () { if (role() === 'guest') return; return _gt.apply(this, arguments); };
-  setInterval(() => {
-    const m = co(); if (!m) { const b = document.getElementById('co-badge'); if (b) b.remove(); const w = document.getElementById('co-wait'); if (w) w.remove(); return; }
-    try {
-      if (role() === 'host') {
-        sendSnap(false);
-        if (m.linked && gameState.step === 4 && !m.areasSet && !m.askedAreas) { m.askedAreas = true; toast('<b>Modo cooperativo</b><br><span class="text-xs">Repartid las carteras en la pestaña «Multijugador».</span>', '#10b981'); try { gameState.activeTab = 'mp'; render(); } catch (e) { /* sin render */ } }
-      } else if (gameState.step >= 2 && gameState.step < 4 && !document.getElementById('co-wait')) {
-        const o = document.createElement('div'); o.id = 'co-wait'; o.style.cssText = 'position:fixed;inset:0;z-index:9990;background:#1f2d3d;color:#e8eef5;display:flex;align-items:center;justify-content:center;text-align:center;font-family:system-ui,sans-serif;padding:24px';
-        o.innerHTML = '<div><div style="font-size:26px;color:#fbbf24;font-weight:700;margin-bottom:8px">MODO COOPERATIVO</div><div style="font-size:15px;color:#cbd5e1">Esperando a que ' + esc(other()) + ' termine de configurar la partida…<br>Cuando empiece verás la misma partida y podrás decidir en tus carteras.</div></div>';
-        document.body.appendChild(o);
-      }
-      let b = document.getElementById('co-badge');
-      if (!b) { b = document.createElement('div'); b.id = 'co-badge'; b.style.cssText = 'position:fixed;right:10px;bottom:56px;z-index:9000;padding:5px 12px;border-radius:999px;font:600 11px system-ui,sans-serif;cursor:pointer;color:#fff;max-width:340px'; b.onclick = () => { try { switchTab('mp'); } catch (e) { /* sin pestaña */ } }; document.body.appendChild(b); }
-      b.style.background = m.linked ? '#047857' : '#b91c1c';
-      b.textContent = m.linked ? 'COOP · tus carteras: ' + (mine().map(a => AREAS[a][0]).join(', ') || 'ninguna') : '⚠ COOP · sin conexión con ' + other();
-    } catch (e) { console.error(e); }
-  }, 1000);
+  gameTick = function () { if (isGuest()) return; const r = _gt.apply(this, arguments); if (isHost() && C.votes.length) resolveVotes(); return r; };
+  const _rtc = renderTabContent;
+  renderTabContent = function () { return gameState.activeTab === 'co' ? panel() : _rtc.apply(this, arguments); };
+  const _r = render;
+  render = function () { const r = _r.apply(this, arguments); if (C.on) { try { ui(); } catch (e) { console.error(e); } } const b = document.getElementById('tab-btn-co'); if (b) b.style.display = C.on ? '' : 'none'; return r; };
+  (function addTab() {
+    const b = document.createElement('button'); b.id = 'tab-btn-co'; b.className = 'nav-tab-btn'; b.style.display = 'none'; b.setAttribute('onclick', "switchTab('co')");
+    b.innerHTML = '<i class="fa-solid fa-people-group text-sky-400 w-4 text-center"></i><span>Gobierno compartido</span>';
+    const m = document.getElementById('tab-btn-main'); if (m) m.parentNode.insertBefore(b, m.nextSibling);
+  })();
+
+  // En el invitado, ningún botón que no sea de consulta o una orden controlada puede tocar la partida
+  const LOCAL = /^(switchTab|render|COOP|MIN\.open|MP\.copy|manual|ux|themeToggle|calmaSet|warSel|warView|warPane|xw|handleProvinceClick|nucSel|nucClose|socDialog|ecoOpen|dlgOpen|councilOpen|toggle|close|document|this|event|if|window\.scrollTo|setTimeout)/;
+  document.addEventListener('click', e => {
+    if (!isGuest() || !C.synced) return;
+    const t = e.target.closest && e.target.closest('[onclick]'); if (!t) return;
+    const code = t.getAttribute('onclick') || '';
+    const calls = (code.match(/[A-Za-z_$][\w$]*(\.[\w$]+)*(?=\s*\()/g) || []);
+    const bad = /gameState\.[\w.]+\s*=[^=]/.test(code) || calls.some(c => ALL.indexOf(c.replace(/^window\./, '')) < 0 && !LOCAL.test(c) && !/\.(remove|add|getElementById|querySelector|closest|stopPropagation|preventDefault|contains)$/.test(c));
+    if (bad) { e.stopImmediatePropagation(); e.preventDefault(); toast('Esa orden la gestiona el anfitrión.', '#d9a726'); }
+  }, true);
+
+  // Reconexión automática tras cambiar al país del anfitrión
+  try { const a = JSON.parse(store.get('coop_auto') || 'null'); if (a) { store.set('coop_auto', null); L.code = a.code; L.t = a.t; setTimeout(() => { NET().lobby('coop'); connect('guest', a.code, a.t); }, 50); } } catch (e) { /* nada */ }
 })();

@@ -5990,7 +5990,7 @@ const GOAL_LEGACY_TARGET = 8;         // misiones para lograr el Legado Históri
 function goalsInit() {
   if (gameState.goals) return;
   gameState.goals = { capital: 30, active: [], done: 0, failed: 0, score: 0, legacy: false, startDay: gameState.daysInOffice || 1, cooldowns: {}, log: [], verdictShown: false };
-  while (gameState.goals.active.length < 3) goalsDrawMission();
+  for (let i = 0; i < 3; i++) goalsDrawMission();   // no se bloquea si el país tiene menos de 3 misiones
 }
 
 function goalsDrawMission() {
@@ -8442,7 +8442,7 @@ function playSound(n) {
     return l;
   }
   // Imagen exterior = media de las relaciones con todos los países
-  function X() { const I = intlInit(), ks = ALL(); return ks.reduce((s, c) => s + (I.rel[c] == null ? 50 : I.rel[c]), 0) / ks.length; }
+  function X() { const I = intlInit(), ks = ALL(); return ks.length ? ks.reduce((s, c) => s + (I.rel[c] == null ? 50 : I.rel[c]), 0) / ks.length : 50; }
   function P() { return L().press; }
   function note(txt) { const l = L(); l.log.unshift({ d: gameState.daysInOffice || 0, t: txt }); if (l.log.length > 10) l.log.pop(); }
 
@@ -11507,6 +11507,7 @@ function playSound(n) {
 <script src="empresa.js"></script>
 <script src="epoca.js"></script>
 <script src="delegar.js"></script>
+<script src="ministerios.js"></script>
 <script src="coop.js"></script>
 </body>
 </html>

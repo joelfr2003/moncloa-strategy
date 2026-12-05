@@ -79,7 +79,8 @@
   ];
   const addEv = () => {
     if (!Array.isArray(window.HIST_TL) || window.__epocaOK) return; window.__epocaOK = true;
-    EV.forEach(e => window.HIST_TL.push([e[0], e[1], e[2], '*', e[3], e[4], {}, {}, e[5].map(o => [o[0], o[1] || {}, o[2] || 0, o[3] || 0]), e[6]]));
+    EV.filter(e => ['x_chalecos', 'x_agenda', 'x_fukus', 'x_pension_ru', 'x_aca'].indexOf(e[2]) < 0)   // ya los trae economia.js
+      .forEach(e => window.HIST_TL.push([e[0], e[1], e[2], '*', e[3], e[4], {}, {}, e[5].map(o => [o[0], o[1] || {}, o[2] || 0, o[3] || 0]), e[6]]));
   };
   addEv();
 

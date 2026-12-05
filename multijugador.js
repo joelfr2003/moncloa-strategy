@@ -247,7 +247,6 @@
   function onData(d) {
     const m = S(); if (!m || !d || typeof d.t !== 'string') return;
     X.seen = Date.now();
-    if (d.t === 'co') { try { if (window.COOP) COOP.onData(d); } catch (e) { console.error(e); } return; }
     if (d.t === 'name') { if (m.other) { m.other.name = String(d.n || m.other.name).slice(0, 40); toast('<b>' + esc(m.other.user || m.other.name) + '</b> ahora gobierna: <b>' + esc(m.other.name) + '</b>', '#38bdf8'); try { render(); } catch (e) { /* sin render */ } } return; }
     if (d.t === 'hello') {
       m.linked = true; R.n = 0;
@@ -257,11 +256,9 @@
         try { const k = INTL_KEY[m.other.id], I = intlInit(); if (k && I.rel && I.rel[k] != null) m.rel = clamp(I.rel[k]); } catch (e) { /* sin INTL */ }
         tx({ t: 'sync', auth: true, cfg: m.cfg, go: !L.on });
       }
-      if (m.other.id === myC().id) {   // mismo país: modo cooperativo (gobierno compartido, el anfitrión lleva la partida)
-        const first = !m.coop; m.coop = true;
-        if (first) toast('<b>MODO COOPERATIVO</b><br><span class="text-xs">Gobernáis ' + esc(myNm()) + ' juntos. El anfitrión lleva la partida y os repartís las carteras.</span>', '#10b981');
-        try { if (window.COOP) COOP.start(); } catch (e) { console.error(e); }
-        render(); return;
+      if (m.other.id === myC().id) {   // mismo país: eso se juega en el modo Cooperativo
+        toast('Habéis elegido el mismo país. Para gobernarlo juntos usad el modo <b>Cooperativo (2–4)</b> de la pantalla de inicio.', '#d9a726');
+        closeNet(); gameState.mp = null; L.view = 'home'; L.err = 'Mismo país: usad «Cooperativo (2–4)».'; render(); return;
       }
       m.coop = false;
       if (started()) {   // reconexión en mitad de la partida: los dos paran y reanudan a la vez
@@ -802,7 +799,7 @@
   }
   addTab();
   const _rtc = renderTabContent;
-  renderTabContent = function () { return gameState.activeTab === 'mp' ? ((S() && S().coop && window.COOP) ? COOP.panel() : renderMulti()) : _rtc(); };
+  renderTabContent = function () { return gameState.activeTab === 'mp' ? renderMulti() : _rtc(); };
   const _t = gameTick;
   gameTick = function () {
     const m = S();
@@ -892,6 +889,7 @@
         <p class="text-[11px] text-slate-500 font-sans text-center">Cada jugador gobierna su país en su propia partida y los dos os relacionáis por la diplomacia. El anfitrión decide la dificultad y da la salida; el reloj es compartido.</p>
         <div class="flex gap-2 justify-center flex-wrap">${isHost ? btn('hoi-button-gold', 'fa-play', ok ? 'Empezar partida' : 'Esperando al otro jugador…', 'MP.begin()', !ok) : '<span class="text-xs text-amber-300">' + (ok ? 'Esperando a que el anfitrión empiece la partida…' : 'Conectando…') + '</span>'}${btn('hoi-button', 'fa-xmark', 'Salir', 'MP.cancel()')}</div>`;
     }
+    if (L.view === 'coop' && window.COOP) return COOP.lobbyHtml();
     if (L.view === 'settings') {   // ajustes que fija el anfitrión
       const diffs = (typeof DIFFICULTY !== 'undefined' ? Object.keys(DIFFICULTY) : []).map(k => { const d = DIFFICULTY[k];
         return `<div class="lb-country ${L.diff === k ? 'sel' : ''}" onclick="MP.diff('${k}')"><div class="lb-cn" style="font-size:20px"><i class="fa-solid ${d.icon} mr-2"></i>${esc(d.name)}</div><div class="text-xs text-slate-400 mt-1">${esc(d.desc)}</div></div>`; }).join('');
@@ -909,7 +907,11 @@
             <i class="fa-solid fa-user text-lg"></i>
             <span><b>UN JUGADOR</b><br><span class="text-[11px] opacity-80 font-normal">Juega solo. Sin conexión ni código de sala.</span></span>
           </button>
-          <div class="text-[10px] text-slate-500 tracking-wider text-center">— o multijugador online —</div>
+          <button onclick="MP.lobby('coop')" class="hoi-button w-full px-5 py-3 rounded-lg text-sm text-left flex items-center gap-3 border-emerald-500/60">
+            <i class="fa-solid fa-people-group text-lg text-emerald-400"></i>
+            <span><b>COOPERATIVO (2–4)</b><br><span class="text-[11px] opacity-80 font-normal">Gobernad el mismo país repartiendo los ministerios.</span></span>
+          </button>
+          <div class="text-[10px] text-slate-500 tracking-wider text-center">— o dos países distintos —</div>
           <div class="flex gap-2 flex-wrap items-center">
             ${btn('hoi-button', 'fa-globe', 'Crear sala (anfitrión)', 'MP.create()')}
             <input id="mp-code" maxlength="5" value="${esc(L.code)}" placeholder="CÓDIGO DE SALA" class="lb-input" style="width:190px;text-transform:uppercase;letter-spacing:.2em" oninput="MP.codeIn(this.value)">
@@ -922,6 +924,12 @@
 
   window.MP_sendName = () => { try { if (S() && link && link.open) tx({ t: 'name', n: myNm() }); } catch (e) { /* sin enlace */ } };
   window.MPX = { tx: o => tx(o), S, linked: () => !!(S() && S().linked && link && link.open) };
+  window.MPNET = {   // lo que necesita el modo cooperativo (coop.js)
+    RELAY, loadSb, loadPeer, needUser: () => need(), lobbyOpen: () => !!L.on,
+    lobby: v => { L.on = true; L.view = v; L.err = ''; render(); },
+    hideLobby: () => { L.on = false; document.body.classList.remove('mp-lobby'); },
+    start: () => { closeNet(); gameState.mp = null; L.on = false; gameState.difficulty = gameState.difficulty || 'normal'; gameState.campaignLegs = FREE; startGame(); }
+  };
   window.MP = {
     host, act, answer,
     join: c => join(c), enter: c => { L.code = (c || '').toUpperCase(); join(L.code); },

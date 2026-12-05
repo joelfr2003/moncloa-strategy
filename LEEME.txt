@@ -1,0 +1,15 @@
+MONCLOA STRATEGY - actualización
+
+CÓMO SUBIRLO A GITHUB
+1. Descomprime el ZIP.
+2. En tu repositorio: Add file > Upload files. Arrastra estos 6 archivos a la RAÍZ (donde está index.html):
+   index.html, sw.js, coop.js, ministerios.js (nuevo), multijugador.js, epoca.js
+3. Pulsa "Commit changes". No toques Countries, Portraits, música ni icons. No hace falta subir este LEEME.
+4. Espera 1-2 minutos, abre el juego y recarga dos veces (Ctrl+F5 en PC).
+
+CÓMO JUGAR EN COOPERATIVO
+- Pantalla de inicio > nombre > país > COOPERATIVO (2-4) > Crear sala.
+- Los demás: COOPERATIVO > escriben el código (o abren el enlace) > Unirse.
+- El anfitrión reparte carteras, pulsa Empezar y forma gobierno. Debe tener el juego abierto.
+- Quien lleve Economía presenta los presupuestos.
+- Si "Nube" falla, revisa en supabase.com que el proyecto no esté en pausa, o usa "Directa".
