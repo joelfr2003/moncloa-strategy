@@ -6948,11 +6948,13 @@ function leaderCands(cid, p) {
   const era = (typeof window.leaderEra === 'function' && gameState.scenario && gameState.scenario.hist) ? window.leaderEra(cid, p.id) : null;
   const yn = era ? [cid + '_' + pid + '_' + era.year, cid + ' ' + pid + ' ' + era.year, pid + '_' + era.year] : [];
   const gen = (!era || era.latest) ? [cid + '_' + pid, pid] : [];
-  const names = [...yn, ...gen, words.join(' '), last, last2, first + ' ' + last, cid + '_' + words.join(' '), cid + '_' + last, String(p.id), cid + ' ' + pid];
+  const nat = nz((window.CURRENT_COUNTRY && window.CURRENT_COUNTRY.name) || '');
+  const dated = era ? [] : [2023, 2024, 2025, 2026, 2022, 2021, 2019].reduce((a, y) => a.concat(cid + '_' + pid + '_' + y, nat && nat !== cid ? nat + ' ' + pid + ' ' + y : []), []);
+  const names = [...yn, ...gen, ...dated, words.join(' '), last, last2, first + ' ' + last, cid + '_' + words.join(' '), cid + '_' + last, String(p.id), cid + ' ' + pid];
   const bases = [];
   names.forEach(n => { if (!n) return; [n.replace(/ /g, '_'), n.replace(/ /g, '-'), n.replace(/ /g, ''), n.replace(/ /g, ' '), cap(n).replace(/ /g, '_'), cap(n).replace(/ /g, ' '), cap(n).replace(/ /g, ''), n.toUpperCase().replace(/ /g, '_')].forEach(b => { if (bases.indexOf(b) < 0) bases.push(b); }); });
   const ex = ['jpg', 'png', 'jpeg', 'webp', 'JPG', 'PNG', 'JPEG', 'WEBP'], out = [];
-  ['portraits/', 'portrait/'].forEach(d => bases.forEach(b => ex.forEach(e => out.push(d + encodeURI(b) + '.' + e))));
+  ['Portraits/', 'portraits/', 'portrait/'].forEach(d => bases.forEach(b => ex.forEach(e => out.push(d + encodeURI(b) + '.' + e))));
   return out;
 }
 window.LEAD_TRY = window.LEAD_TRY || {};
@@ -9437,7 +9439,7 @@ function playSound(n) {
   const AKEY = 'moncloa_anthem';
   let aOn = true; try { aOn = JSON.parse(localStorage.getItem(AKEY) || '{}').on !== false; } catch (e) {}
   let cur = null;                       // { out, el, timer }
-  const fileOk = {};                    // id -> true / false (caché de existencia del archivo)
+  const fileOk = {}, fileUrl = {};       // id -> existe / ruta encontrada
 
   function rngFor(str) {
     let h = 1779033703 ^ str.length;
@@ -9532,7 +9534,9 @@ function playSound(n) {
   function exists(id) {
     if (fileOk[id] !== undefined) return Promise.resolve(fileOk[id]);
     if (!/^https?:/.test(location.protocol)) return Promise.resolve((fileOk[id] = false));
-    return fetch('music/himnos/' + id + '.mp3', { method: 'HEAD' }).then(r => (fileOk[id] = r.ok)).catch(() => (fileOk[id] = false));
+    const dirs = ['music/himnos/', 'musica/himnos/', 'm%C3%BAsica/himnos/'];
+    const tryDir = i => i >= dirs.length ? Promise.resolve((fileOk[id] = false)) : fetch(dirs[i] + id + '.mp3', { method: 'HEAD' }).then(r => (r.ok ? (fileUrl[id] = dirs[i] + id + '.mp3', fileOk[id] = true) : tryDir(i + 1))).catch(() => tryDir(i + 1));
+    return tryDir(0);
   }
   function playAnthem(id, label) {
     if (!aOn || !id || SND.muted) return;
@@ -9544,7 +9548,7 @@ function playSound(n) {
     exists(id).then(ok => {
       if (cur !== me) return;
       if (ok) {
-        const el = new Audio('music/himnos/' + id + '.mp3'); me.el = el;
+        const el = new Audio(fileUrl[id]); me.el = el;
         try { c.createMediaElementSource(el).connect(out); } catch (e) {}
         el.play().catch(() => {}); done(45000);
         el.onended = () => { if (cur === me) stopAnthem(); };
@@ -10266,7 +10270,7 @@ function playSound(n) {
     Object.keys(IND).forEach(k => { const o = W.ind[k], D = IND[k]; if (!o) return;
       if (o.ord && day >= o.ord.end) { const T = D.tiers[o.ord.tier]; if (D.br === 'mun') W.mun = Math.min(100, (W.mun || 0) + T.g); else W[D.br] = Math.min(100, W[D.br] + T.g); o.ord = null; fxPlay('ok'); goalsToast('<i class="fa-solid ' + D.ic + ' text-amber-400"></i> <b>PEDIDO ENTREGADO:</b> ' + T.n + '<br><span class="text-xs text-slate-300">+' + T.g + ' ' + (D.br === 'mun' ? 'reservas de munición' : BRN[D.br]) + '</span>', '#d9a726'); }
       if (o.up && day >= o.up.end) { o.lvl++; o.up = null; fxPlay('ok'); goalsToast('<b>INDUSTRIA AMPLIADA:</b> ' + D.n + ' · nivel ' + o.lvl, '#10b981'); } });
-    if (!W.gen && day >= 2 && !busy()) { openGen(false); return; }
+    if (!W.gen && day >= 2 && !busy() && !(window.COOP && COOP.defers && COOP.defers('defensa'))) { openGen(false); return; }
     if (W.sanc > day) focusAccum(F, 'eco', -0.03);
     if (day % 30 === 0) { if (W.sanc > day) spend('Sanciones internacionales', 150); if (W.terr.length) { registerFinancialTransaction('Ingresos de territorios ocupados', 50 * W.terr.length); focusAccum(F, 'est', -0.4 * W.terr.length); } }
     if (w) {
@@ -10328,6 +10332,7 @@ function playSound(n) {
       ${GEN.map(g => btn(`warGen('${g.id}')`, g.n + ' · ' + g.t, g.d + ' <span class="text-amber-400">[' + g.tag + ']</span>')).join('')}${canCancel ? btn('warCancel()', 'Cancelar') : ''}`);
   }
   window.warGenOpen = () => openGen(true);
+  window.warGenAsk = () => openGen(false);   // cooperativo: se le abre a quien lleva Defensa
   window.warGen = id => {
     const W = I(), g = GEN.find(x => x.id === id), day = gameState.daysInOffice || 0; if (!g) return;
     if (W.gen === id) return close();
@@ -11509,5 +11514,6 @@ function playSound(n) {
 <script src="delegar.js"></script>
 <script src="ministerios.js"></script>
 <script src="coop.js"></script>
+<script src="legado.js"></script>
 </body>
 </html>

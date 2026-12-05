@@ -2,8 +2,9 @@ MONCLOA STRATEGY - actualización
 
 CÓMO SUBIRLO A GITHUB
 1. Descomprime el ZIP.
-2. En tu repositorio: Add file > Upload files. Arrastra estos 6 archivos a la RAÍZ (donde está index.html):
-   index.html, sw.js, coop.js, ministerios.js (nuevo), multijugador.js, epoca.js
+2. En tu repositorio: Add file > Upload files. Arrastra estos 7 archivos a la RAÍZ (donde está index.html):
+   index.html, sw.js, coop.js, ministerios.js, multijugador.js, epoca.js, legado.js (nuevo)
+   (ministerios.js y coop.js son nuevos si no subiste la entrega anterior)
 3. Pulsa "Commit changes". No toques Countries, Portraits, música ni icons. No hace falta subir este LEEME.
 4. Espera 1-2 minutos, abre el juego y recarga dos veces (Ctrl+F5 en PC).
 
@@ -13,3 +14,12 @@ CÓMO JUGAR EN COOPERATIVO
 - El anfitrión reparte carteras, pulsa Empezar y forma gobierno. Debe tener el juego abierto.
 - Quien lleve Economía presenta los presupuestos.
 - Si "Nube" falla, revisa en supabase.com que el proyecto no esté en pausa, o usa "Directa".
+
+NOVEDADES DE ESTA VERSIÓN
+- Cooperativo: todos ven el mapa de estabilidad en "Ministerios" y "Gobierno compartido".
+- El mando del Ejército solo se le pregunta a quien lleva Defensa.
+- Agendas secretas trimestrales, filtraciones a la prensa y dimisiones de cartera.
+- Pestaña "Crónica": nota de la legislatura, gráfica, momentos clave e imagen para compartir.
+- Expedientes propios para cada uno de los 7 países; coste y plazo según la dificultad.
+- Dos países: cumbres, tratado científico, mercado común y espionaje.
+- Retratos: se busca en la carpeta Portraits. Mejoras para móvil.

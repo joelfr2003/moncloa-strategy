@@ -77,13 +77,52 @@
         ['Fallo en el sistema de protección', 'Un caso grave destapa carencias.', [['Reforma y refuerzo', 450, { apr: 2, est: 2 }, 10], ['Investigación interna', 20, { apr: -3 }, -4]]],
         ['Polémica por una ley', 'La aplicación provoca efectos no deseados.', [['Corregirla ya', 60, { apr: 1, est: 1 }, 7], ['Mantenerla', 0, { apr: -4, est: -1 }, -4]]]] }
   };
+  // Expedientes propios de cada país: [ministerio, título, texto, opciones]
+  const o = (t, c, fx, g) => [t, c, fx, g];
+  const X = (m, t, d, a, b) => [m, t, d, [a, b]];
+  const LOCAL = [
+    [/espa|spain/, [
+      X('vivienda', 'Alquiler turístico desbocado', 'Barrios enteros se llenan de pisos turísticos.', o('Limitar licencias', 100, { apr: 3, eco: -1 }, 8), o('Dejarlo a los municipios', 0, { apr: -3 }, -3)),
+      X('transicion_ecologica', 'DANA en el Mediterráneo', 'Las inundaciones arrasan varias comarcas.', o('Reconstrucción y prevención', 1200, { apr: 4, est: 2 }, 11), o('Ayudas mínimas', 200, { apr: -5, est: -3 }, -7)),
+      X('territorio', 'Pulso por la financiación autonómica', 'Varias comunidades rechazan el modelo.', o('Negociar un nuevo reparto', 900, { est: 3 }, 8), o('Prorrogar el actual', 0, { est: -3 }, -2))]],
+    [/aleman|german|deutsch/, [
+      X('economia', 'La industria del automóvil frena', 'Los grandes fabricantes anuncian recortes.', o('Plan de reconversión', 1100, { eco: 3, emp: 2 }, 9), o('Sin ayudas', 0, { emp: -4, apr: -2 }, -4)),
+      X('transicion_ecologica', 'El precio de la energía', 'La industria amenaza con deslocalizarse.', o('Precio industrial subvencionado', 1000, { eco: 3, con: 1 }, 8), o('Acelerar renovables', 600, { eco: 1, apr: 1 }, 7)),
+      X('economia', 'Choque por el freno de deuda', 'Tus socios discuten si relajar la regla fiscal.', o('Mantener la disciplina', 0, { con: 3, emp: -2 }, 4), o('Fondo extraordinario', 200, { eco: 2, con: -3 }, 5))]],
+    [/corea|north.?korea|dprk/, [
+      X('economia', 'Mala cosecha', 'Las reservas de alimentos caen peligrosamente.', o('Importaciones de urgencia', 900, { est: 3, apr: 2 }, 10), o('Racionamiento', 0, { apr: -5, est: -2 }, -4)),
+      X('exteriores', 'Nueva ronda de sanciones', 'Se endurecen las restricciones internacionales.', o('Abrir canales de diálogo', 100, { con: 3, mil: -2 }, 7), o('Desafiarlas', 200, { mil: 2, eco: -3, con: -3 }, 3)),
+      X('interior', 'Mercados informales en auge', 'El comercio no autorizado crece en la frontera.', o('Tolerarlos y gravarlos', 0, { eco: 2, est: -1 }, 6), o('Cerrarlos', 150, { est: 1, eco: -2, apr: -3 }, 2))]],
+    [/estados.?unidos|eeuu|^usa?\b|united.?states/, [
+      X('economia', 'Techo de deuda', 'El Congreso amenaza con bloquear los pagos.', o('Acuerdo con la oposición', 500, { con: 3, apr: -1 }, 9), o('Forzar el pulso', 0, { con: -4, est: -2 }, -5)),
+      X('interior', 'Crisis en la frontera sur', 'Los centros de acogida están desbordados.', o('Refuerzo y más jueces', 800, { est: 3 }, 9), o('Medidas de emergencia', 200, { est: 1, apr: -2 }, 3)),
+      X('sanidad', 'Precio de los medicamentos', 'La opinión pública exige actuar.', o('Negociar precios', 150, { apr: 4, con: -1 }, 8), o('No intervenir', 0, { apr: -3 }, -3))]],
+    [/franc/, [
+      X('trabajo', 'Huelga general por las pensiones', 'Transportes y refinerías paralizados.', o('Reabrir la negociación', 700, { est: 3, apr: 3, con: -2 }, 7), o('Mantener la reforma', 0, { est: -4, apr: -3, con: 3 }, 2)),
+      X('interior', 'Disturbios en las periferias', 'Varias noches de altercados.', o('Plan social urgente', 600, { est: 3, apr: 1 }, 9), o('Toque de queda', 100, { est: 1, apr: -3 }, 3)),
+      X('economia', 'Déficit bajo vigilancia', 'Bruselas pide un ajuste.', o('Presentar recortes', 0, { con: 4, apr: -4 }, 7), o('Pedir más plazo', 100, { con: -2, apr: 1 }, 3))]],
+    [/marru|maroc|morocc/, [
+      X('transicion_ecologica', 'Sequía prolongada', 'Los embalses están bajo mínimos.', o('Desaladoras y trasvases', 1000, { est: 3, eco: 2 }, 11), o('Restricciones', 0, { apr: -3, eco: -3 }, 1)),
+      X('trabajo', 'Paro juvenil en las calles', 'Los jóvenes reclaman oportunidades.', o('Plan de primer empleo', 700, { emp: 4, est: 2 }, 9), o('Promesas', 10, { est: -4, apr: -3 }, -5)),
+      X('vivienda', 'Reconstrucción de zonas de montaña', 'Aldeas aisladas siguen esperando.', o('Programa integral', 800, { apr: 4, est: 1 }, 10), o('Ayudas parciales', 200, { apr: -2 }, 1))]],
+    [/rus/, [
+      X('economia', 'El rublo se hunde', 'La moneda pierde valor a toda velocidad.', o('Controles de capital', 200, { est: 2, con: -3 }, 6), o('Subir tipos con fuerza', 0, { con: 2, emp: -3 }, 5)),
+      X('trabajo', 'Falta de mano de obra', 'La industria no encuentra trabajadores.', o('Incentivos y formación', 700, { emp: 3, eco: 2 }, 9), o('Alargar jornadas', 0, { eco: 1, apr: -4 }, 1)),
+      X('territorio', 'Colapso de la calefacción', 'Ciudades enteras sin suministro en pleno invierno.', o('Renovar la red', 900, { apr: 3, est: 3 }, 11), o('Reparar lo imprescindible', 200, { apr: -4 }, -2))]]
+  ];
+  (function () {
+    const c = window.CURRENT_COUNTRY || {}, key = (String(c.id || '') + ' ' + String(c.name || '')).toLowerCase();
+    const hit = LOCAL.find(l => l[0].test(String(c.id || '').toLowerCase()) || l[0].test(key));
+    if (hit) hit[1].forEach(x => D[x[0]].d.push([x[1], x[2], x[3]]));
+  })();
   const IDS = Object.keys(D);
+  const LV = () => ({ facil: [0.8, 42], dificil: [1.2, 24], extremo: [1.35, 20] }[gameState.difficulty] || [1, 32]);
   const mc = () => window.MC || {};
   const name = id => (mc().names && mc().names[id]) || D[id].n;
   const visible = () => IDS.filter(id => (mc().hideMin || []).indexOf(id) < 0);
   const gone = id => !!(gameState.abolished && gameState.abolished[id]);
   const scale = () => Math.max(0.2, Math.min(6, (Number(mc().budget) || 200000) / 200000));
-  const cost = base => Math.round(base * scale() / 10) * 10;
+  const cost = base => Math.round(base * scale() * LV()[0] / 10) * 10;
   const fmt = n => Math.round(n).toLocaleString('es-ES');
   const day = () => gameState.daysInOffice || 1;
 
@@ -139,8 +178,8 @@
     const id = free[Math.floor(Math.random() * Math.random() * free.length)];   // los peor gestionados dan más problemas
     let k = Math.floor(Math.random() * D[id].d.length);
     if (s['last_' + id] === k) k = (k + 1) % D[id].d.length;
-    s['last_' + id] = k; s.dos.push({ uid: ++s.seq, m: id, k, born: day(), due: day() + 30 });
-    toast('<i class="fa-solid fa-folder-open text-amber-400"></i> Expediente en <b>' + esc(name(id)) + '</b>: ' + esc(D[id].d[k][0]) + ' <span class="text-xs">(30 días)</span>', '#d9a726');
+    s['last_' + id] = k; s.dos.push({ uid: ++s.seq, m: id, k, born: day(), due: day() + LV()[1] });
+    toast('<i class="fa-solid fa-folder-open text-amber-400"></i> Expediente en <b>' + esc(name(id)) + '</b>: ' + esc(D[id].d[k][0]) + ' <span class="text-xs">(' + LV()[1] + ' días)</span>', '#d9a726');
   }
   function daily() {
     const s = S(), now = day();
@@ -221,7 +260,7 @@
 
   try {   // capítulos nuevos del Manual de mando
     MANUAL.splice(MANUAL.length - 1, 0,
-      { icon: 'fa-building-columns', title: 'Ministerios', html: '<p>En <b>Ministerios</b> cada cartera tiene su nivel de <b>gestión</b> (0-100), tres <b>actuaciones</b> con coste y recarga, y <b>expedientes</b> con 30 días de plazo. Si caducan, lo pagas.</p><p>Cada mes, una gestión de 68 o más mejora su indicador y una de 32 o menos lo hunde. Sin ministro nombrado todo rinde al 60 %.</p><p>Puedes <b>suprimir</b> ministerios: ahorras gasto, pero su área se va deteriorando. Se pueden restaurar.</p>' },
+      { icon: 'fa-building-columns', title: 'Ministerios', html: '<p>En <b>Ministerios</b> cada cartera tiene su nivel de <b>gestión</b> (0-100), tres <b>actuaciones</b> con coste y recarga, y <b>expedientes</b> con un plazo de entre 20 y 42 días según la dificultad. Si caducan, lo pagas.</p><p>Cada mes, una gestión de 68 o más mejora su indicador y una de 32 o menos lo hunde. Sin ministro nombrado todo rinde al 60 %.</p><p>Puedes <b>suprimir</b> ministerios: ahorras gasto, pero su área se va deteriorando. Se pueden restaurar.</p>' },
       { icon: 'fa-people-group', title: 'Cooperativo (2–4)', html: '<p>En la pantalla de inicio elige <b>Cooperativo</b>: uno crea la sala (preside y lleva el reloj) y hasta tres más entran con el código o el enlace.</p><p>Las carteras se reparten solas y el anfitrión puede cambiarlas. Cada uno solo decide en las suyas; todos ven el mismo país en su pantalla.</p><p>Las grandes crisis, las supresiones y los adelantos electorales se <b>votan</b> (desempata Presidencia). Los gastos grandes necesitan el visto bueno de <b>Hacienda</b>. Hay chat y registro de actividad en <b>Gobierno compartido</b>.</p><p>Si alguien se desconecta, sus carteras pasan temporalmente a Presidencia. El anfitrión debe mantener el juego abierto.</p>' });
   } catch (e) { /* sin manual */ }
 

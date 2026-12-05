@@ -43,13 +43,23 @@
       d: 'Maniobras e inteligencia conjuntas: ambos ganan poder militar.' },
     { id: 'press', t: 'Presión diplomática', ic: 'fa-bullhorn', k: 'now', cap: 4, A: { apr: 2 }, B: { apr: -3, est: -3 }, rel: -9,
       d: 'Presionas al otro gobierno: baja su aprobación y estabilidad; la relación se resiente.' },
-    { id: 'embargo', t: 'Cierre de frontera y aranceles', ic: 'fa-ban', k: 'now', cap: 6, A: { eco: -2 }, B: { eco: -5 }, rel: -14, breaks: ['trade', 'border'],
+    { id: 'embargo', t: 'Cierre de frontera y aranceles', ic: 'fa-ban', k: 'now', cap: 6, A: { eco: -2 }, B: { eco: -5 }, rel: -14, breaks: ['trade', 'border', 'science', 'market'],
       d: 'Golpe económico al otro (y algo a ti). Rompe los pactos comercial y fronterizo.' }
   ];
+  ACTIONS.push(
+    { id: 'summit', t: 'Cumbre bilateral', ic: 'fa-handshake', k: 'prop', cap: 8, A: { cash: -300, apr: 3, con: 2 }, B: { cash: -300, apr: 3, con: 2 }, rel: 10,
+      d: 'Foto, discursos y acuerdos: cada país paga 300 M€ y ambos ganan aprobación y confianza.' },
+    { id: 'science', t: 'Tratado científico y energético', ic: 'fa-atom', k: 'prop', pact: true, cap: 7, need: { rel: 55 }, A: { eco: 1, emp: 1 }, B: { eco: 1, emp: 1 }, rel: 5,
+      d: 'Condición: relación de 55 o más. Mejora economía y empleo de forma estable.' },
+    { id: 'market', t: 'Mercado común', ic: 'fa-store', k: 'prop', pact: true, cap: 10, need: { rel: 70, pact: 'trade' }, A: { eco: 3 }, B: { eco: 3 }, rel: 6,
+      d: 'Condiciones: acuerdo comercial vigente y relación de 70 o más. Ingresos y crecimiento para ambos.' },
+    { id: 'spy', t: 'Operación de espionaje', ic: 'fa-user-secret', k: 'now', cap: 8, spy: true, A: { cash: 250, mil: 2 }, B: { eco: -2 }, rel: 0,
+      d: 'Robas secretos (+250 M€ y +2 Ejército). 40 % de que te descubran: escándalo y relación hundida.' });
   ACTIONS.push({ id: 'ceasefire', t: 'Proponer alto el fuego', ic: 'fa-dove', k: 'prop', cap: 0, A: {}, B: {}, rel: 8, war: true,
     d: 'Propones terminar la guerra. Si el otro jugador acepta, la guerra acaba en las dos partidas.' });
   const ACT = id => ACTIONS.filter(x => x.id === id)[0];
-  const PACT_FX = { trade: ['eco', 0.02], border: ['est', 0.025], defense: ['mil', 0.025] };
+  const PACT_FX = { trade: ['eco', 0.02], border: ['est', 0.025], defense: ['mil', 0.025], science: ['emp', 0.025], market: ['eco', 0.035] };
+  const unmet = (m, x) => !x.need ? '' : m.rel < x.need.rel ? 'Requiere relación ' + x.need.rel : x.need.pact && !m.pacts[x.need.pact] ? 'Requiere acuerdo comercial' : '';
   const STAT = { eco: 1, est: 1, apr: 1, mil: 1, emp: 1, con: 1 };
 
   // ---------------- ESTADO ----------------
@@ -213,6 +223,7 @@
     if (!m.linked) return toast('No hay conexión con el otro jugador.');
     if ((x.pact && m.pacts[id]) || (m.cd[id] || 0) > 0) return;
     if (cap() < x.cap) return toast('Capital político insuficiente.');
+    if (unmet(m, x)) return toast(unmet(m, x) + '.');
     if (x.k === 'prop') {
       if (m.inbox.some(i => i.mine && i.id === id)) return toast('Ya hay una propuesta pendiente.');
       if (x.escrow && treas() < x.escrow) return toast('Fondos insuficientes.');
@@ -223,9 +234,12 @@
       log('Propones a ' + oname() + ': ' + x.t + '.');
     } else {
       spendCap(x.cap); m.cd[id] = 20;
-      fx(x.A); (x.breaks || []).forEach(k => { m.pacts[k] = false; }); setRel(m.rel + x.rel);
-      tx({ t: 'now', id });
-      log('Acción contra ' + oname() + ': ' + x.t + '.');
+      const caught = x.spy && Math.random() < 0.4;
+      if (caught) { fx({ apr: -4, con: -3 }); setRel(m.rel - 18); toast('Tus agentes han sido <b>descubiertos</b>: escándalo internacional.', '#ef4444'); }
+      else { fx(x.A, x.t); setRel(m.rel + x.rel); if (x.spy) toast('Operación completada sin dejar rastro.', '#10b981'); }
+      (x.breaks || []).forEach(k => { m.pacts[k] = false; });
+      tx({ t: 'now', id, caught: !!caught });
+      log((caught ? 'Descubierta tu ' : 'Acción contra ' + oname() + ': ') + x.t + '.');
     }
     render();
   }
@@ -237,6 +251,7 @@
       fx(x.B, (x.B.cash < 0 ? 'Ayuda a ' : 'Ayuda recibida de ') + oname());
       if (x.pact) m.pacts[x.id] = true; else m.cd[x.id] = 20;
       setRel(m.rel + x.rel);
+      if (x.id === 'summit') toast('Cumbre celebrada.', '#10b981');
       if (x.id === 'ceasefire') { m.pvp = null; try { realPeace(); } catch (e) { /* sin guerra local */ } }
       log('Aceptas «' + x.t + '» de ' + oname() + '.');
     } else { setRel(m.rel - 2); log('Rechazas «' + x.t + '» de ' + oname() + '.'); }
@@ -310,8 +325,9 @@
       }
       adopt(d);
     } else if (d.t === 'now' && x && x.k === 'now') {
-      fx(x.B); (x.breaks || []).forEach(k => { m.pacts[k] = false; }); adopt(d);
-      log(oname() + ' aplica contra ti: ' + x.t + '.'); toast(oflag() + ' ' + esc(oname()) + ': ' + esc(x.t));
+      if (!(x.spy && d.caught)) fx(x.B); (x.breaks || []).forEach(k => { m.pacts[k] = false; }); adopt(d);
+      if (x.spy && !d.caught) { log('Se detectan fugas de información de origen desconocido.'); toast('Se detectan <b>fugas de información</b> de origen desconocido.', '#d9a726'); }
+      else { const t = x.spy ? 'Has descubierto espías de ' + oname() : oname() + ' aplica contra ti: ' + x.t; log(t + '.'); toast(oflag() + ' ' + esc(t)); }
     }
     render();
   }
@@ -768,9 +784,9 @@
       return `<div class="bg-slate-900 border border-amber-500/40 rounded p-2 text-[11px] space-y-1"><div><b>${oflag()} ${esc(oname())}</b> te propone: <b class="text-amber-300">${x.t}</b></div><div class="text-slate-400">${x.d}</div>
       <div class="flex gap-2"><button onclick="MP.answer('${it.uid}',true)" class="hoi-button-gold px-3 py-1 rounded">Aceptar</button><button onclick="MP.answer('${it.uid}',false)" class="hoi-button px-3 py-1 rounded">Rechazar</button></div></div>`; }).join('');
     const acts = ACTIONS.filter(x => !x.war || m.pvp).map(x => {
-      const on = x.pact && m.pacts[x.id], cd = m.cd[x.id] || 0, pend = m.inbox.some(i => i.mine && i.id === x.id), off = on || cd > 0 || pend || cap() < x.cap;
-      return `<button ${off ? 'disabled' : ''} onclick="MP.act('${x.id}')" class="hoi-button p-2 rounded text-[11px] text-left ${off ? 'opacity-50' : ''} ${x.k === 'now' ? 'border-red-500/40' : ''}"><div><i class="fa-solid ${x.ic} mr-1"></i><b>${x.t}</b> <span class="text-slate-500">· ${x.cap} cap.</span></div><div class="text-slate-400 mt-0.5">${x.d}</div><div class="text-[10px] mt-1 ${on ? 'text-emerald-400' : 'text-slate-500'}">${on ? '✔ ACTIVO' : pend ? 'Propuesta pendiente' : cd > 0 ? 'Disponible en ' + cd + ' días' : x.k === 'prop' ? 'Requiere aceptación' : 'Efecto inmediato'}</div></button>`; }).join('');
-    const pk = [['trade', 'Comercio'], ['border', 'Frontera'], ['defense', 'Defensa']].map(([k, l]) => `<span class="text-[10px] px-2 py-0.5 rounded border ${m.pacts[k] ? 'border-emerald-500 text-emerald-400' : 'border-slate-700 text-slate-500'}">${l}</span>`).join(' ');
+      const on = x.pact && m.pacts[x.id], cd = m.cd[x.id] || 0, pend = m.inbox.some(i => i.mine && i.id === x.id), lock = unmet(m, x), off = on || cd > 0 || pend || !!lock || cap() < x.cap;
+      return `<button ${off ? 'disabled' : ''} onclick="MP.act('${x.id}')" class="hoi-button p-2 rounded text-[11px] text-left ${off ? 'opacity-50' : ''} ${x.k === 'now' ? 'border-red-500/40' : ''}"><div><i class="fa-solid ${x.ic} mr-1"></i><b>${x.t}</b> <span class="text-slate-500">· ${x.cap} cap.</span></div><div class="text-slate-400 mt-0.5">${lock ? '<span class="text-amber-400">' + lock + '. </span>' : ''}${x.d}</div><div class="text-[10px] mt-1 ${on ? 'text-emerald-400' : 'text-slate-500'}">${on ? '✔ ACTIVO' : pend ? 'Propuesta pendiente' : cd > 0 ? 'Disponible en ' + cd + ' días' : x.k === 'prop' ? 'Requiere aceptación' : 'Efecto inmediato'}</div></button>`; }).join('');
+    const pk = [['trade', 'Comercio'], ['border', 'Frontera'], ['defense', 'Defensa'], ['science', 'Ciencia'], ['market', 'Mercado común']].map(([k, l]) => `<span class="text-[10px] px-2 py-0.5 rounded border ${m.pacts[k] ? 'border-emerald-500 text-emerald-400' : 'border-slate-700 text-slate-500'}">${l}</span>`).join(' ');
     return `<div class="hoi-box p-5 rounded-xl space-y-3 font-hoi-tech">${head}${sub}</div>
       <div class="bg-slate-950 border border-amber-500/40 rounded-lg p-3 space-y-2 font-hoi-tech">
         <div class="flex justify-between items-center"><b class="text-sm text-slate-100">${oflag()} ${esc(oname())}</b><span class="text-[10px] text-emerald-400">● ${esc(m.other.user || 'conectado')}</span></div>

@@ -47,7 +47,7 @@
   const FN = {
     presidencia: ['goalsAct', 'adelantarElecciones', 'govEarly', 'govReformDo', 'negotiateOppositionSupport', 'negotiatePact', 'adjustOppLoyalty', 'focusStart', 'startNextCampaignTurn', 'answerCampaignOption', 'continueNextLegislature', 'triggerSnapElectionsFromPactometer', 'resolveEuIntervention', 'resolveMilitaryCoup', 'councilChoose', 'councilFreq', 'crisisChoose', 'govAutoDebt', 'setDifficulty', 'setCampaignMode', 'undoDecision', 'startGovernance', 'goToPactometer', 'selectScenario', 'setLeader', 'leaderPick', 'updateSeats', 'freeSet', 'sxAuto', 'sxStep', 'loadGame', 'showTutorialModal'],
     economia: ['submitBudget', 'submitMilitaryBudget', 'updateBudgetCategory', 'debtIssue', 'debtRepay', 'ecoSet', 'bdeAct', 'bdeSetGov'],
-    defensa: ['warBuild', 'warTech', 'warOp', 'warAsk', 'warMob', 'warGen', 'warOrder', 'warPeace', 'warUpgrade', 'armResearch', 'armSvcSet', 'armToggle', 'nucAct', 'nucThreat', 'nucStrikeAsk', 'nucStrike', 'nucIn'],
+    defensa: ['warBuild', 'warTech', 'warOp', 'warGo', 'warGen', 'warMob', 'warGen', 'warOrder', 'warPeace', 'warUpgrade', 'armResearch', 'armSvcSet', 'armToggle', 'nucAct', 'nucThreat', 'nucStrikeAsk', 'nucStrike', 'nucIn'],
     exteriores: ['euAct', 'intlAct', 'linkAct', 'warPact', 'warSanction'],
     interior: ['resolveProvinceCrisis'],
     territorio: ['projStart', 'projApprove', 'projCancel'],
@@ -104,13 +104,15 @@
       clearTimeout(RX.pend[args[0]]); RX.pend[args[0]] = setTimeout(() => send({ k: 'act', fn: name, args }), 300); return;
     }
     send({ k: 'act', fn: name, args });
+    if (name === 'warGen' || name === 'warGo') { RX.gen = Date.now(); const x = document.getElementById('xm-modal'); if (x) x.remove(); }
   }
   function run(name, args, self, raw) {
+    const speed = !raw && (name === 'warGen' || name === 'warGo') ? gameState.gameSpeed : null;
     depth++;
     const cf = window.confirm; if (name === 'abolishMinistry') window.confirm = () => true;
     try { return ORIG[name].apply(self || null, raw || args); }
     catch (e) { console.error('coop', name, e); }
-    finally { window.confirm = cf; depth--; }
+    finally { window.confirm = cf; if (speed != null && ORIG.setGameSpeed) ORIG.setGameSpeed(speed); depth--; }
   }
   function execute(pid, name, args, self, raw) {   // solo en el anfitrión
     if (ALL.indexOf(name) < 0 || !ORIG[name] || !allowed(pid, name, args)) return;
@@ -125,6 +127,7 @@
       if (amt >= bigSpend()) return askFunds(pid, name, args, amt);
     }
     const r = run(name, args, self, raw);
+    if (name === 'MIN.solve' && r !== false && player(pid)) player(pid).solved = (player(pid).solved || 0) + 1;
     if (gameState.step === 4 && name !== 'setGameSpeed' && name !== 'updateBudgetCategory') credit(pid, describe(name, args), r !== false);
     soon(150);
     return r;
@@ -170,6 +173,60 @@
       else if (win === v.action.yes) run(v.action.fn, v.action.args);
       soon(150);
     });
+  }
+
+  // ---------- Agendas secretas e intrigas ----------
+  const own = pid => MIN.visible().filter(a => has(pid, a) && !(gameState.abolished || {})[a]);
+  const AG = {
+    estrella: ['Que tus ministerios promedien 62 de gestión', p => { const o = own(p.id); return o.length > 0 && o.reduce((s, a) => s + MIN.state().perf[a], 0) / o.length >= 62; }],
+    caja: ['Que la Tesorería no baje de como está hoy', (p, g) => (gameState.treasury || 0) >= g.base],
+    popular: ['Cerrar el trimestre con 55 de aprobación', () => gameState.metrics.apr >= 55],
+    orden: ['Cerrar el trimestre con 58 de estabilidad', () => gameState.metrics.est >= 58],
+    bombero: ['Resolver 3 expedientes de tus carteras', (p, g) => (p.solved || 0) - g.base >= 3],
+    activo: ['Sacar adelante 8 órdenes propias', (p, g) => (p.n || 0) - g.base >= 8]
+  };
+  function newAgenda(p) {
+    const ks = Object.keys(AG).filter(k => !p.ag || p.ag.k !== k), k = ks[Math.floor(Math.random() * ks.length)];
+    p.ag = { k, t: AG[k][0], until: (gameState.daysInOffice || 0) + 90, base: k === 'caja' ? gameState.treasury || 0 : k === 'bombero' ? p.solved || 0 : p.n || 0 };
+  }
+  function agendas() {
+    if (!isHost() || gameState.step !== 4) return;
+    let ch = false;
+    C.players.filter(p => p.on).forEach(p => {
+      if (!p.ag) { newAgenda(p); ch = true; return; }
+      if ((gameState.daysInOffice || 0) < p.ag.until) return;
+      const ok = AG[p.ag.k][1](p, p.ag); if (ok) p.pts = (p.pts || 0) + 10;
+      feed(p.name + (ok ? ' cumple su agenda secreta' : ' fracasa en su agenda secreta') + ': «' + p.ag.t + '».'); newAgenda(p); ch = true;
+    });
+    gameState.coopScore = C.players.map(p => ({ name: p.name, pts: p.pts || 0, n: p.n || 0, solved: p.solved || 0 }));
+    if (ch) meta();
+  }
+  function intrigue(pid, kind, arg) {
+    const p = player(pid), day = gameState.daysInOffice || 0; if (!p || gameState.step !== 4) return;
+    if (kind === 'leak') {
+      const t = player(arg); if (!t || t === p || (p.leakAt || 0) > day) return;
+      const o = own(t.id); if (!o.length) return;
+      p.leakAt = day + 60; const m = o[Math.floor(Math.random() * o.length)], s = MIN.state();
+      s.perf[m] = Math.max(0, s.perf[m] - 14); gameState.metrics.apr = Math.max(0, gameState.metrics.apr - 2); p.pts = (p.pts || 0) + 4;
+      if (Math.random() < 0.4) { p.pts -= 12; gameState.metrics.est = Math.max(0, gameState.metrics.est - 3); feed('¡Escándalo! Se descubre que ' + p.name + ' filtró contra ' + MIN.name(m) + '.'); }
+      else feed('Una filtración anónima golpea a ' + MIN.name(m) + '.');
+    } else if (kind === 'resign') {
+      if (arg === 'presidencia' || !has(pid, arg) || pid === ownerId('presidencia')) return;
+      C.assign[arg] = ownerId('presidencia'); p.pts = (p.pts || 0) - 5;
+      gameState.metrics.apr = Math.max(0, gameState.metrics.apr - 2); gameState.metrics.est = Math.max(0, gameState.metrics.est - 2);
+      feed(p.name + ' dimite de ' + MIN.name(arg) + '.');
+    } else return;
+    meta(); soon(150);
+  }
+  function intrigueHtml() {
+    const me = player(PID); if (!me || !C.started) return '';
+    const others = C.players.filter(p => p.id !== PID && p.on);
+    return '<div class="hoi-box p-4 rounded-xl space-y-2"><div class="text-[11px] text-amber-400 tracking-wider">TU AGENDA SECRETA</div>'
+      + (me.ag ? '<div class="text-[12px] font-sans">' + esc(me.ag.t) + ' <span class="text-slate-400">(antes del día ' + me.ag.until + ' · +10 puntos)</span></div>' : '<div class="text-[11px] text-slate-400">Llegará al empezar a correr los días.</div>')
+      + '<div class="text-[11px] text-slate-300">Tus puntos: <b class="text-amber-300">' + (me.pts || 0) + '</b></div>'
+      + '<div class="flex gap-2 flex-wrap">' + others.map(p => '<button type="button" class="co-btn" onclick="COOP.leak(\'' + p.id + '\')"><i class="fa-solid fa-newspaper mr-1"></i>Filtrar contra ' + esc(p.name) + '</button>').join('') + '</div>'
+      + '<div class="text-[10px] text-slate-400">Filtrar: cada 60 días, +4 puntos y daña su gestión. 40 % de que te descubran (−12).</div>'
+      + (PID !== ownerId('presidencia') ? '<div class="flex gap-1 flex-wrap">' + MIN.visible().filter(a => has(PID, a)).map(a => '<button type="button" class="co-btn" onclick="COOP.resign(\'' + a + '\')">Dimitir de ' + esc(MIN.name(a)) + '</button>').join('') + '</div>' : '') + '</div>';
   }
 
   // ---------- Peticiones de fondos a Hacienda ----------
@@ -235,9 +292,17 @@
       depth++; try { render(); } finally { depth--; }
       window.scrollTo(0, scroll[0]); const a = document.getElementById('app'); if (a) a.scrollTop = scroll[1];
       if (focus != null) { const i = document.getElementById('co-msg'); if (i) { i.value = focus; i.focus(); } }
-      ui();
+      ui(); askGeneral();
     } catch (e) { console.error('coop apply', e); }
   }
+  function askGeneral() {   // el mando militar lo elige quien lleva Defensa
+    const W = gameState.wr;
+    if (!isGuest() || !has(PID, 'defensa') || !W || W.gen || (gameState.daysInOffice || 0) < 2 || document.getElementById('xm-modal') || gameState.activeDynamicEvent || Date.now() - (RX.gen || 0) < 8000) return;
+    depth++; try { window.warGenAsk(); } finally { depth--; }
+  }
+  // Ventanas militares: se abren en la pantalla de quien lleva Defensa; solo la orden final viaja al anfitrión
+  ['warAsk', 'warGenOpen'].forEach(n => { const o = window[n]; if (typeof o !== 'function') return; window[n] = function () { if (C.on && userEvent() && !has(PID, 'defensa')) return toast('Es competencia de <b>Defensa</b> (' + esc(nameOf(ownerId('defensa'))) + ').', '#d9a726'); return o.apply(this, arguments); }; });
+
   function pub() { return { k: 'meta', players: C.players, assign: C.assign, votes: C.votes.map(v => ({ id: v.id, title: v.title, options: v.options, votes: v.votes, left: Math.max(0, v.until - Date.now()) })), reqs: C.reqs.map(r => ({ id: r.id, by: r.by, amt: r.amt, what: r.what })), chat: C.chat.slice(-30), feed: C.feed.slice(0, 15), opts: C.opts, started: C.started, country: country(), diff: gameState.difficulty || 'normal' }; }
   function meta() { if (isHost()) { send(pub()); refresh(); } }
   function refresh() { ui(); if (NET().lobbyOpen()) render(); else if (gameState.activeTab === 'co' || gameState.activeTab === 'min') { depth++; try { render(); } finally { depth--; } } }
@@ -292,6 +357,7 @@
       else if (m.k === 'vote') cast(m.from, +m.id, +m.i);
       else if (m.k === 'funds') answerFunds(m.from, +m.id, !!m.ok);
       else if (m.k === 'chat') addChat(m.from, m.t);
+      else if (m.k === 'intr') intrigue(m.from, m.kind, m.arg);
       else if (m.k === 'need') { if (Date.now() - TX.t > 1500) soon(200); }
       else if (m.k === 'bye') { C.players = C.players.filter(x => x.id !== m.from); feed(p.name + ' abandona el Gobierno.'); distribute(); meta(); }
       return;
@@ -334,7 +400,7 @@
   }
   setInterval(() => {
     if (!C.on) return;
-    if (isHost()) { resolveVotes(); snap(); if (C.votes.length) ui(); if (Date.now() - (TX.meta || 0) > 5000) { TX.meta = Date.now(); send(pub()); } }
+    if (isHost()) { resolveVotes(); if (C.started) agendas(); snap(); if (C.votes.length) ui(); if (Date.now() - (TX.meta || 0) > 5000) { TX.meta = Date.now(); send(pub()); } }
     else { if (!C.lastHost || Date.now() - C.lastHost > 12000) { if (C.link && C.link.open) hello(); if (C.lastHost) { C.err = 'El anfitrión no responde…'; ui(); } } if (C.votes.length) ui(); }
   }, 1000);
 
@@ -383,6 +449,7 @@
     C.unread = 0;
     return '<div class="space-y-3 font-hoi-tech"><div class="hoi-box p-4 rounded-xl space-y-2"><h3 class="font-hoi-header text-2xl text-amber-400"><i class="fa-solid fa-people-group mr-2"></i>GOBIERNO COMPARTIDO · SALA ' + esc(C.code) + '</h3><div class="flex gap-2 flex-wrap">' + C.players.map(chip).join('') + '</div><div class="text-[11px] text-slate-400">Acciones realizadas: ' + C.players.map(p => esc(p.name) + ' ' + (p.n || 0)).join(' · ') + '</div>' + (C.err ? '<div class="text-rose-400 text-xs">' + esc(C.err) + '</div>' : '') + '</div>'
       + '<div class="hoi-box p-4 rounded-xl space-y-2"><div class="text-[11px] text-amber-400 tracking-wider">REPARTO DE CARTERAS</div>' + assignHtml() + (isHost() ? '<button type="button" class="co-btn" onclick="COOP.redistribute()">Repartir automáticamente</button>' : '') + optsHtml() + '</div>'
+      + intrigueHtml()
       + '<div class="hoi-box p-4 rounded-xl space-y-2"><div class="text-[11px] text-amber-400 tracking-wider">CHAT DEL CONSEJO</div><div class="space-y-1 text-[12px] font-sans" style="max-height:180px;overflow:auto">' + (C.chat.slice(-15).map(c => '<div><b style="color:' + colorOf(c.by) + '">' + esc(nameOf(c.by)) + ':</b> ' + esc(c.t) + '</div>').join('') || '<span class="text-slate-500">Sin mensajes.</span>') + '</div><div class="flex gap-2"><input id="co-msg" maxlength="200" class="flex-1 bg-slate-950 border border-slate-700 rounded p-2 text-xs" placeholder="Escribe y pulsa Intro" onkeydown="if(event.key===\'Enter\')COOP.say()"><button type="button" class="co-btn" onclick="COOP.say()">Enviar</button></div></div>'
       + '<div class="hoi-box p-4 rounded-xl space-y-1"><div class="text-[11px] text-amber-400 tracking-wider">ACTIVIDAD</div>' + C.feed.slice(0, 12).map(f => '<div class="text-[11px] font-sans text-slate-300">Día ' + f.d + ' · ' + esc(f.t) + '</div>').join('') + '</div>'
       + '<button type="button" class="co-btn" onclick="COOP.leave()">' + (isHost() ? 'Cerrar sala' : 'Abandonar el Gobierno') + '</button></div>';
@@ -428,8 +495,12 @@
     vote: (id, i) => { if (isHost()) cast(PID, id, i); else { const v = C.votes.find(x => x.id === id); if (v) v.votes[PID] = i; send({ k: 'vote', id, i }); ui(); } },
     funds: (id, ok) => { if (isHost()) answerFunds(PID, id, !!ok); else send({ k: 'funds', id, ok: !!ok }); },
     say: () => { const i = document.getElementById('co-msg'); if (!i) return; const t = i.value.trim(); if (!t) return; i.value = ''; if (isHost()) addChat(PID, t); else send({ k: 'chat', t }); },
+    leak: id => { if (isHost()) intrigue(PID, 'leak', id); else send({ k: 'intr', kind: 'leak', arg: id }); },
+    resign: a => { if (!confirm('¿Dimitir de esta cartera? Pasará a Presidencia.')) return; if (isHost()) intrigue(PID, 'resign', a); else send({ k: 'intr', kind: 'resign', arg: a }); },
     info: () => ({ on: C.on, role: C.role, code: C.code, players: C.players, assign: C.assign, votes: C.votes, reqs: C.reqs, chat: C.chat, feed: C.feed, synced: C.synced, started: C.started, pid: PID, size: TX.size, err: C.err }),
-    ownerId
+    ownerId,
+    defers: a => C.on && C.started && !has(PID, a),
+    isHost, players: () => C.players, me: () => PID, nameOf, has: (pid, a) => has(pid, a), areas
   };
 
   // ---------- Enganches ----------
@@ -447,7 +518,7 @@
   })();
 
   // En el invitado, ningún botón que no sea de consulta o una orden controlada puede tocar la partida
-  const LOCAL = /^(switchTab|render|COOP|MIN\.open|MP\.copy|manual|ux|themeToggle|calmaSet|warSel|warView|warPane|xw|handleProvinceClick|nucSel|nucClose|socDialog|ecoOpen|dlgOpen|councilOpen|toggle|close|document|this|event|if|window\.scrollTo|setTimeout)/;
+  const LOCAL = /^(switchTab|render|COOP|LEG|MIN\.open|warAsk|warGenOpen|warCancel|showTooltip|MP\.copy|manual|ux|themeToggle|calmaSet|warSel|warView|warPane|xw|handleProvinceClick|nucSel|nucClose|socDialog|ecoOpen|dlgOpen|councilOpen|toggle|close|document|this|event|if|window\.scrollTo|setTimeout)/;
   document.addEventListener('click', e => {
     if (!isGuest() || !C.synced) return;
     const t = e.target.closest && e.target.closest('[onclick]'); if (!t) return;
