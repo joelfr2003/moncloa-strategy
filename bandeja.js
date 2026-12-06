@@ -10,6 +10,7 @@
     const L = [];
     try { MIN.state().dos.forEach(q => { const i = MIN.dossierInfo(q.uid); if (i) L.push({ k: 'Expediente', m: q.m, t: i.t, left: q.due - day(), go: "MIN.open('" + q.m + "');switchTab('min')", ic: 'fa-folder-open' }); }); } catch (e) { /* sin ministerios */ }
     try { CART.state().pend.forEach(q => { const d = CART.bank[q.m] && CART.bank[q.m].d[q.i]; if (d) L.push({ k: 'Cartera', m: q.m, t: d.t, left: q.due - day(), go: "switchTab('k_" + q.m + "')", ic: 'fa-briefcase' }); }); } catch (e) { /* sin carteras */ }
+    try { const e = PARTY.pe(COOP.me()); if (e && COOP.partyMode()) L.push({ k: 'Partido', m: 'presidencia', t: e.t, left: e.due - (PARTY.state().clk || 0), go: "switchTab('co')", ic: 'fa-people-group' }); } catch (x) { /* sin partidos */ }
     return L.sort((a, b) => a.left - b.left);
   }
   const nameOf = m => { try { return MIN.name(m); } catch (e) { return m; } };

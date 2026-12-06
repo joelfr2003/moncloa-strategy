@@ -281,12 +281,65 @@
     CO().feed(nm(pid) + ' (oposición): ' + msg); toastS(esc(msg)); CO().meta(); CO().soon(100);
   }
 
+
+  // ============================================================ VIDA INTERNA DEL PARTIDO
+  const PE = [
+    { id: 'congreso', t: 'Congreso del partido', d: 'Se acerca el congreso y la militancia pide una dirección clara.', o: [
+      ['Blindar al líder (dirección cerrada)', { cap: 10, fin: 0, s: 0.2, ap: -0.5 }], ['Abrir primarias a la militancia', { cap: -5, fin: -50, s: 0.5 }], ['Pactar con los críticos', { cap: -5, fin: 0, s: 0.2 }]] },
+    { id: 'dinero', t: 'Sospechas de financiación irregular', d: 'La prensa investiga las cuentas de una agrupación local.', o: [
+      ['Investigar y expulsar a los responsables', { cap: 5, fin: 0, s: -0.4 }], ['Negarlo todo y resistir', { cap: 0, fin: 0, s: 0, risk: [0.5, -1.6, -2] }], ['Pagar un bufete y callar', { cap: 0, fin: -90, s: 0.1 }]] },
+    { id: 'escision', t: 'Los críticos amenazan con irse', d: 'Un sector del partido exige más peso o se marcha con su marca.', o: [
+      ['Ceder cargos y listas', { cap: -8, fin: -60, s: 0.3 }], ['Plantar cara', { cap: 8, fin: 0, s: 0, risk: [0.4, -1.2, 0] }], ['Dejarles marchar', { cap: 0, fin: 0, s: -0.6 }]] },
+    { id: 'militancia', t: 'Crisis de militancia y bases', d: 'Bajan los afiliados y las agrupaciones locales están desmovilizadas.', o: [
+      ['Plan de captación y formación', { cap: -4, fin: -80, s: 0.4 }], ['Campaña digital barata', { cap: 0, fin: -20, s: 0.15 }], ['Ignorarlo hasta las elecciones', { cap: 0, fin: 0, s: -0.3 }]] },
+    { id: 'alianza', t: 'Oferta de un partido hermano', d: 'Un partido afín propone una plataforma común y un programa compartido.', o: [
+      ['Aceptar la plataforma común', { cap: 6, fin: 40, s: 0.3 }], ['Mantener la marca propia', { cap: 0, fin: 0, s: 0.1 }], ['Pedir contrapartidas duras', { cap: -5, fin: 0, s: 0.2, risk: [0.5, -0.5, 0] }]] }
+  ];
+  const MARCA = { id: 'marca', t: 'Cambio de marca', d: '', o: [
+    ['Lanzar la nueva marca con gran campaña', { cap: -3, fin: -100, s: 0.3 }], ['Cambio cosmético, sin gastar', { cap: 0, fin: 0, s: -0.3 }], ['Resistir y mantener los símbolos históricos', { cap: -5, fin: 0, s: 0 }]] };
+  function peMake(pid, base, extra) {
+    const pc = PC(); pc.pe = pc.pe || {}; if (pc.pe[pid]) return;
+    pc.pe[pid] = { id: base.id, t: base.t, d: extra || base.d, o: base.o.map(x => x[0]), due: (pc.clk || 0) + 45 };
+    const id = partyOfPid(pid); CO().feed(nm(pid) + ': asunto interno en ' + pName(id) + ' («' + base.t + '»).');
+    if (pid === me()) toastS('<i class="fa-solid fa-people-group text-sky-400"></i> <b>Asunto interno de tu partido:</b> ' + esc(base.t) + '. Míralo en tu pantalla.', '#38bdf8');
+  }
+  function peApply(pid, i, forced) {
+    const pc = PC(), e = pc.pe && pc.pe[pid]; if (!e) return;
+    const base = e.id === 'marca' ? MARCA : PE.find(x => x.id === e.id); if (!base) { delete pc.pe[pid]; return; }
+    const id = partyOfPid(pid), r = pc.res[pid] || (pc.res[pid] = { cap: 40, fin: 200 }), rc = pc.rec[id] || (pc.rec[id] = { score: 0, n: 0, opp: 0 });
+    const x = (base.o[i] || base.o[base.o.length - 1])[1];
+    if (r.fin + (x.fin || 0) < 0) { if (pid === me()) toastS('Tu partido no tiene fondos para esa opción.'); return; }
+    r.cap = clamp(r.cap + (x.cap || 0), 0, 100); r.fin = Math.max(0, r.fin + (x.fin || 0)); rc.opp += x.s || 0;
+    if (x.ap) bump('apr', x.ap);
+    if (x.risk && Math.random() < x.risk[0]) { rc.opp += x.risk[1]; if (x.risk[2]) bump('apr', x.risk[2] / 2); CO().feed('Mala suerte en ' + pName(id) + ': el asunto interno se complica.'); }
+    CO().feed(nm(pid) + ' resuelve en ' + pName(id) + ': «' + base.t + '» → ' + (base.o[i] || [''])[0] + '.');
+    delete pc.pe[pid];
+  }
+  function peTick() {
+    const pc = PC(); if (!pc || !pc.on || pc.phase !== 'gov') return;
+    pc.clk = (pc.clk || 0) + 1; pc.pe = pc.pe || {}; pc.pn = pc.pn || {}; pc.names = pc.names || {};
+    Object.keys(pc.pmap).forEach(pid => {
+      const id = pc.pmap[pid], p = pBy(id); if (!p) return;
+      const e = pc.pe[pid];
+      if (e && pc.clk > e.due) { rec(id); (pc.rec[id] || (pc.rec[id] = { score: 0, n: 0, opp: 0 })).opp -= 0.5; CO().feed('Sin respuesta en ' + pName(id) + ': «' + e.t + '» se pudre (−0,5 en las urnas).'); delete pc.pe[pid]; }
+      if (pc.names[id] && pc.names[id] !== p.name) { const old = pc.names[id]; pc.names[id] = p.name; peMake(pid, MARCA, old + ' pasa a llamarse ' + p.name + '. Hay que decidir cómo se presenta el cambio a votantes y militancia.'); }
+      else if (!pc.names[id]) pc.names[id] = p.name;
+      if (!(id in pc.pn)) pc.pn[id] = pc.clk + 80 + Math.floor(Math.random() * 60);
+      if (!pc.pe[pid] && pc.clk >= pc.pn[id]) { peMake(pid, PE[Math.floor(Math.random() * PE.length)]); pc.pn[id] = pc.clk + 130 + Math.floor(Math.random() * 90); }
+    });
+  }
+  function peHtml(pid) {
+    const pc = PC(), e = pc.pe && pc.pe[pid]; if (!e) return '';
+    const r = pc.res[pid] || { fin: 0 }, left = Math.max(0, e.due - (pc.clk || 0));
+    return hold('ASUNTO INTERNO DEL PARTIDO · ' + e.t.toUpperCase() + ' (' + left + ' d)', '<div class="text-sm font-sans text-slate-200">' + esc(e.d) + '</div><div class="grid gap-2" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">' + e.o.map((o, i) => '<button type="button" class="co-btn" style="text-align:left" onclick="PARTY.act(\'pe\',' + i + ')">' + esc(o) + '</button>').join('') + '</div><div class="text-[11px] text-slate-400">Capital político: ' + Math.round(r.cap) + ' · Fondos del partido: ' + Math.round(r.fin) + ' M€. Lo que decidas pesa en tu resultado electoral.</div>');
+  }
+
   // ============================================================ MENSAJES (anfitrión)
   function onMsg(from, m) {
     if (!isHost()) return;
     const pc = PC(); if (!pc || !pc.on) return;
     const a = m.a, n = pc.neg, mine = partyOfPid(from);
-    if (pc.phase === 'pick') { if (a === 'take') { const id = String(m.id); if (pBy(id) && !humanParties().some(x => x === id && partyOfPid(from) !== id)) pc.pmap[from] = id; } else if (a === 'untake') delete pc.pmap[from]; tickPick(); CO().meta(); CO().soon(120); return; }
+    if (pc.phase === 'pick') { if (a === 'take') { const id = String(m.id); if (pBy(id) && pBy(id).seats > 0 && !humanParties().some(x => x === id && partyOfPid(from) !== id)) pc.pmap[from] = id; } else if (a === 'untake') delete pc.pmap[from]; tickPick(); CO().meta(); CO().soon(120); return; }
     if (pc.phase === 'neg' && n) {
       const prop = mine === n.proposer && !n.prop, d = n.draft;
       if (a === 'tog' && prop) { const id = String(m.id); if (!pBy(id) || id === n.proposer) return; const i = d.coal.indexOf(id); if (i >= 0) { d.coal.splice(i, 1); if (d.pres === id) d.pres = n.proposer; } else d.coal.push(id); autoSplit(d); }
@@ -305,6 +358,7 @@
       tickCamp();
     } else if (pc.phase === 'res' && a === 'next') openNeg();
     else if (pc.phase === 'gov' && a === 'opp') oppAct(from, String(m.id), m.arg);
+    else if (pc.phase === 'gov' && a === 'pe') peApply(from, +m.id);
     CO().meta(); CO().soon(120);
   }
   function tickCamp() {
@@ -328,7 +382,7 @@
   function pickHtml() {
     const pc = PC(), mine = pc.pmap[me()];
     return '<h2 class="font-hoi-header text-2xl text-amber-400"><i class="fa-solid fa-flag mr-2"></i>ELIGE TU PARTIDO</h2><div class="text-sm font-sans text-slate-300">Cada jugador lleva un partido distinto del parlamento que ha repartido el anfitrión.</div>'
-      + hold('PARLAMENTO', hemi()) + hold('PARTIDOS', '<div class="grid gap-2" style="grid-template-columns:repeat(auto-fill,minmax(210px,1fr))">' + parties().slice().sort((a, b) => b.seats - a.seats).map(p => { const o = pidOfParty(p.id), off = o && o !== me();
+      + hold('PARLAMENTO', hemi()) + hold('PARTIDOS', '<div class="grid gap-2" style="grid-template-columns:repeat(auto-fill,minmax(210px,1fr))">' + parties().filter(p => p.seats > 0).sort((a, b) => b.seats - a.seats).map(p => { const o = pidOfParty(p.id), off = o && o !== me();
         return '<button type="button" ' + (off ? 'disabled' : '') + ' class="co-btn' + (mine === p.id ? ' on' : '') + '" style="text-align:left;border-color:' + pCol(p.id) + ';' + (off ? 'opacity:.45' : '') + '" onclick="PARTY.act(\'take\',\'' + esc(p.id) + '\')"><b style="color:' + pCol(p.id) + '">' + esc(p.name) + '</b><br><span class="text-[10px] text-slate-400">' + p.seats + ' escaños · ' + esc(p.leader || '') + (o ? ' · ' + esc(nm(o)) : '') + '</span></button>'; }).join('') + '</div>')
       + hold('JUGADORES', CO().players().filter(p => p.on).map(p => '<span class="text-sm mr-3">' + esc(p.name) + ': ' + (pc.pmap[p.id] ? chipP(pc.pmap[p.id]) : '<span class="text-amber-300">eligiendo…</span>') + '</span>').join('') + '<div class="text-[11px] text-slate-400">La negociación empieza cuando todos han elegido.</div>');
   }
@@ -382,6 +436,7 @@
     h += hold('PARLAMENTO', hemi(gameState.coalitionIds) + '<div class="text-[11px] text-slate-300 mt-1">Gobierno: ' + (gameState.coalitionIds || []).map(chipP).join(' ') + (gameState.isMinorityGov ? ' · <b class="text-amber-300">en minoría</b>' : '') + '</div>');
     h += '</div>';
     const tg = SEL.t && areas().indexOf(SEL.t) >= 0 ? SEL.t : areas()[1];
+    h += peHtml(pid);
     h += hold('TUS DECISIONES DE OPOSICIÓN', '<div class="grid gap-2" style="grid-template-columns:repeat(auto-fill,minmax(250px,1fr))">' + OPP.map(a => { const cd = Math.max(0, (pc.cd[pid + ':' + a.id] || -999) + a.cd - day()), no = cd > 0 || r.cap < a.cap || r.fin < a.fin;
       return '<div class="bg-slate-900/60 rounded p-2 space-y-1" style="border:1px solid #334155"><div class="text-sm"><i class="fa-solid ' + a.ic + ' mr-1 text-rose-300"></i><b>' + a.t + '</b></div><div class="text-[11px] text-slate-400 font-sans">' + a.d + '</div><div class="text-[10px] text-amber-300">Coste: ' + (a.cap ? a.cap + ' capital ' : '') + (a.fin ? a.fin + ' M€ ' : '') + (!a.cap && !a.fin ? 'gratis' : '') + (cd ? ' · enfriamiento ' + cd + ' d' : '') + '</div>'
         + (a.tg ? '<select onchange="PARTY.sel(this.value)" class="bg-slate-800 text-[11px] rounded w-full">' + areas().map(x => '<option value="' + x + '"' + (x === tg ? ' selected' : '') + '>' + esc(areaName(x)) + ' · ' + esc(pName((gameState.ministers || {})[x] || gameState.leaderPartyId)) + '</option>').join('') + '</select>' : '')
@@ -411,7 +466,7 @@
   function govBox() {
     const pc = PC(), id = partyOfPid(me()); if (!pc || !id || pc.phase !== 'gov') return '';
     const r = rec(id), left = Math.max(0, 1460 - day());
-    return '<div class="hoi-box p-4 rounded-xl space-y-2 font-hoi-tech"><div class="text-[11px] text-amber-400 tracking-wider">MI PARTIDO · ' + esc(pName(id)).toUpperCase() + '</div><div class="text-sm font-sans">Gobierno: ' + (gameState.coalitionIds || []).map(chipP).join(' ') + (gameState.isMinorityGov ? ' · en minoría' : '') + '</div>'
+    return peHtml(me()) + '<div class="hoi-box p-4 rounded-xl space-y-2 font-hoi-tech"><div class="text-[11px] text-amber-400 tracking-wider">MI PARTIDO · ' + esc(pName(id)).toUpperCase() + '</div><div class="text-sm font-sans">Gobierno: ' + (gameState.coalitionIds || []).map(chipP).join(' ') + (gameState.isMinorityGov ? ' · en minoría' : '') + '</div>'
       + '<div class="text-sm font-sans">Decisiones tuyas: <b>' + r.n + '</b> · efecto acumulado sobre el país: <b class="' + (r.score >= 0 ? 'text-emerald-400' : 'text-rose-400') + '">' + (r.score >= 0 ? '+' : '') + r.score.toFixed(1) + '</b></div><div class="text-[11px] text-slate-400 font-sans">Lo que decidas en tus carteras será tu balance en las elecciones (faltan ' + left + ' días). Los socios también cuentan su parte.</div></div>';
   }
   const _rtc = window.renderTabContent || renderTabContent;
@@ -427,6 +482,7 @@
     const pc = PC();
     if (pc && pc.on && pc.phase !== 'gov') { gameState.gameSpeed = 0; return; }
     const b = gameState.daysInOffice, r = _gt.apply(this, arguments);
+    if (pc && pc.on && gameState.daysInOffice !== b) { try { peTick(); } catch (e) { console.error(e); } }
     if (pc && pc.on && gameState.daysInOffice !== b) Object.keys(pc.res || {}).forEach(k => { const x = pc.res[k]; x.cap = Math.min(100, x.cap + 0.15); x.fin = Math.min(800, x.fin + 1.5); });
     return r;
   };
@@ -448,6 +504,7 @@
     opp: id => act({ a: 'opp', id, arg: SEL.t }),
     sel: v => { SEL.t = v; },
     say: () => { const i = document.getElementById('pc-msg'); if (!i || !i.value.trim()) return; CO().say(i.value.trim()); i.value = ''; },
+    pe: pid => { const pc = PC(); return pc && pc.pe && pc.pe[pid] ? pc.pe[pid] : null; },
     state: () => PC()
   };
 })();
