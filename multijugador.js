@@ -923,9 +923,13 @@
             <i class="fa-solid fa-user text-lg"></i>
             <span><b>UN JUGADOR</b><br><span class="text-[11px] opacity-80 font-normal">Juega solo. Sin conexión ni código de sala.</span></span>
           </button>
-          <button onclick="MP.lobby('coop')" class="hoi-button w-full px-5 py-3 rounded-lg text-sm text-left flex items-center gap-3 border-emerald-500/60">
+          <button onclick="COOP.partyMode0(false);MP.lobby('coop')" class="hoi-button w-full px-5 py-3 rounded-lg text-sm text-left flex items-center gap-3 border-emerald-500/60">
             <i class="fa-solid fa-people-group text-lg text-emerald-400"></i>
             <span><b>COOPERATIVO (2–4)</b><br><span class="text-[11px] opacity-80 font-normal">Gobernad el mismo país repartiendo los ministerios.</span></span>
+          </button>
+          <button onclick="COOP.partyMode0(true);MP.lobby('coop')" class="hoi-button w-full px-5 py-3 rounded-lg text-sm text-left flex items-center gap-3 border-sky-500/60">
+            <i class="fa-solid fa-landmark-flag text-lg text-sky-400"></i>
+            <span><b>COOPERATIVO POR PARTIDOS (2–4)</b><br><span class="text-[11px] opacity-80 font-normal">Cada uno lleva un partido del mismo país: pactad el gobierno, gobernad juntos, haced campaña… o sufrid la oposición.</span></span>
           </button>
           <div class="text-[10px] text-slate-500 tracking-wider text-center">— o dos países distintos —</div>
           <div class="flex gap-2 flex-wrap items-center">

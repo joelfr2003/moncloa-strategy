@@ -1,0 +1,10 @@
+MONCLOA STRATEGY - actualización 5: COOPERATIVO POR PARTIDOS
+Sube estos 5 archivos a la raíz del repositorio (sustituyen a los existentes; partidos.js es nuevo).
+
+Cómo se juega: en la pantalla de inicio, nuevo botón "Cooperativo por partidos (2-4)". Uno crea la sala, los demás entran con el código y cada uno elige un partido distinto del país.
+1. Negociación: el partido más fuerte propone (coalición con partidos de jugadores y de la IA, presidente y reparto de ministerios). Los socios aceptan o rechazan; los que quedan fuera votan abstención o NO. La IA exige encaje ideológico y cartera. Si la investidura fracasa, propone el siguiente; tras demasiados fracasos hay repetición electoral.
+2. Gobierno: cada jugador gestiona los ministerios que pactó. Cada decisión suma o resta a su balance personal (efecto sobre aprobación, estabilidad y economía).
+3. Elecciones: cada partido elige hasta 3 acciones de campaña; el resultado depende de su balance de decisiones, la campaña y cómo le ha ido al país. Los escaños suben o bajan y se vuelve a negociar.
+4. Oposición: quien queda fuera tiene una pantalla completa distinta: control, reprobar ministros, filtraciones, manifestaciones, ley propia, apoyar presupuestos y moción de censura, con capital político y fondos del partido.
+El modo cooperativo normal no cambia.
+Probado con 2 jugadores simulados (formación, oposición, elecciones, campaña, renegociación) sin errores; no probado con conexiones reales ni con el aspecto real de Tailwind.

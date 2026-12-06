@@ -7097,7 +7097,7 @@ function renderFinTab() {
 // ---------- Informes e histórico ----------
 function histRecord() {
   const m = gameState.metrics; if (!m) return;
-  if (!gameState.hist) gameState.hist = [];
+  if (!Array.isArray(gameState.hist)) gameState.hist = [];
   gameState.hist.push({ eco: m.eco, est: m.est, emp: m.emp, apr: m.apr, mil: m.mil, t: Math.round(Number(gameState.treasury) || 0), debt: Math.round(debtInit().amount) });
   if (gameState.hist.length > 72) gameState.hist.shift();
 }
@@ -7108,7 +7108,7 @@ function spark(vals, color) {
   return `<svg viewBox="0 0 ${w} ${h}" class="w-full h-12"><polyline points="${pts}" fill="none" stroke="${color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
 }
 function renderStatsTab() {
-  const H = gameState.hist || [], m = gameState.metrics || {};
+  const H = Array.isArray(gameState.hist) ? gameState.hist : [], m = gameState.metrics || {};
   const est = Math.max(10, Math.min(55, Math.round(10 + 0.28 * m.apr + 0.1 * m.eco + 0.1 * m.emp + 0.07 * m.est)));
   const verdict = est >= 38 ? ['Victoria probable', 'text-emerald-400'] : est >= 30 ? ['Muy reñido', 'text-amber-400'] : ['Derrota probable', 'text-red-400'];
   const series = [['eco', 'Economía', '#d9a726'], ['est', 'Estabilidad', '#34d399'], ['emp', 'Empleo', '#60a5fa'], ['apr', 'Aprobación', '#f472b6'], ['mil', 'Ejército', '#f87171'], ['t', 'Tesorería (M€)', '#fbbf24'], ['debt', 'Deuda (M€)', '#94a3b8']];
@@ -11514,7 +11514,9 @@ function playSound(n) {
 <script src="delegar.js"></script>
 <script src="ministerios.js"></script>
 <script src="carteras.js"></script>
+<script src="batalla.js"></script>
 <script src="coop.js"></script>
+<script src="partidos.js"></script>
 <script src="legado.js"></script>
 </body>
 </html>
