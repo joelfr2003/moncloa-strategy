@@ -116,7 +116,7 @@
     if (hit) hit[1].forEach(x => D[x[0]].d.push([x[1], x[2], x[3]]));
   })();
   const IDS = Object.keys(D);
-  const LV = () => ({ facil: [0.8, 42], dificil: [1.2, 24], extremo: [1.35, 20] }[gameState.difficulty] || [1, 32]);
+  const LV = () => ({ facil: [0.8, 48], dificil: [1.2, 30], extremo: [1.35, 24] }[gameState.difficulty] || [1, 38]);
   const mc = () => window.MC || {};
   const name = id => (mc().names && mc().names[id]) || D[id].n;
   const visible = () => IDS.filter(id => (mc().hideMin || []).indexOf(id) < 0);
@@ -173,7 +173,7 @@
   }
   function spawn() {
     const s = S(), free = visible().filter(id => !gone(id) && !s.dos.some(q => q.m === id));
-    if (!free.length || s.dos.length >= 5) return;
+    if (!free.length || s.dos.length >= 4) return;
     free.sort((a, b) => s.perf[a] - s.perf[b]);
     const id = free[Math.floor(Math.random() * Math.random() * free.length)];   // los peor gestionados dan más problemas
     let k = Math.floor(Math.random() * D[id].d.length);
@@ -185,12 +185,12 @@
     const s = S(), now = day();
     s.dos.filter(q => gone(q.m)).forEach(q => { s.dos = s.dos.filter(z => z !== q); });
     s.dos.filter(q => q.due <= now).forEach(q => {
-      const c = D[q.m].d[q.k]; perf(q.m, -14); const pen = { apr: -3, est: -2 }; pen[D[q.m].m] = (pen[D[q.m].m] || 0) - 2; fx(pen);
+      const c = D[q.m].d[q.k]; perf(q.m, -10); const pen = { apr: -1.5, est: -1 }; pen[D[q.m].m] = (pen[D[q.m].m] || 0) - 1; fx(pen);
       s.dos = s.dos.filter(z => z.uid !== q.uid); s.expired++; log('Caduca sin respuesta «' + c[0] + '» (' + name(q.m) + ').');
       toast('<i class="fa-solid fa-hourglass-end text-rose-400"></i> Expediente caducado: <b>' + esc(c[0]) + '</b>', '#ef4444');
     });
     visible().forEach(id => { if (gone(id)) return; const p = s.perf[id], floor = holderName(id) ? 45 : 25; if (p > floor) perf(id, -0.12); else if (p < floor) perf(id, 0.05); });
-    if (now >= s.nextDos) { spawn(); s.nextDos = now + 9 + Math.floor(Math.random() * 8); }
+    if (now >= s.nextDos) { spawn(); s.nextDos = now + 16 + Math.floor(Math.random() * 13); }
     if (now >= s.nextRep) { report(); s.nextRep = now + 30; }
   }
   function report() {

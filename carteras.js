@@ -143,12 +143,12 @@
     return s;
   }
   function add(s, id) {
-    if (gone(id) || s.pend.filter(q => q.m === id).length >= 3) return false;
+    if (gone(id) || s.pend.filter(q => q.m === id).length >= 2 || s.pend.length >= 8) return false;
     const n = B[id].d.length, busy = s.pend.filter(q => q.m === id).map(q => q.i);
     let free = [...Array(n).keys()].filter(i => s.used[id].indexOf(i) < 0 && busy.indexOf(i) < 0);
     if (!free.length) { s.used[id] = []; free = [...Array(n).keys()].filter(i => busy.indexOf(i) < 0); }
     const i = free[Math.floor(Math.random() * free.length)];
-    s.used[id].push(i); s.pend.push({ m: id, i, due: day() + 35 }); return true;
+    s.used[id].push(i); s.pend.push({ m: id, i, due: day() + 45 }); return true;
   }
   function apply(id, k, e) {
     const s = S(); s.k[id] = s.k[id].map((v, j) => clamp(v + (k[j] || 0)));
@@ -185,11 +185,11 @@
     const s = S(), now = day(); s.last = now;
     s.pend.filter(q => q.due <= now || gone(q.m)).forEach(q => {
       s.pend = s.pend.filter(x => x !== q); if (gone(q.m)) return;
-      apply(q.m, [-3, -3, -3]); drift(METRIC[q.m], -0.15); news(q.m, 'deja sin decidir «' + B[q.m].d[q.i].t + '»');
+      apply(q.m, [-2, -2, -2]); drift(METRIC[q.m], -0.1); news(q.m, 'deja sin decidir «' + B[q.m].d[q.i].t + '»');
     });
     ids().forEach(id => {
       if (gone(id)) return;
-      if (now >= (s.nx[id] || 0)) { add(s, id); s.nx[id] = now + 18 + Math.floor(Math.random() * 13); }
+      if (now >= (s.nx[id] || 0)) { add(s, id); s.nx[id] = now + 30 + Math.floor(Math.random() * 25); }
       const r = s.run[id];
       if (r && now >= r.end) {
         const p = B[id].p[r.i]; delete s.run[id]; (s.done[id] || (s.done[id] = [])).push(r.i); apply(id, p.k, p.e); news(id, 'completa «' + p.t + '»');
@@ -263,7 +263,7 @@
     Object.keys(TABS).forEach(t => {
       const b = document.getElementById('tab-btn-' + t); if (!b) return;
       const vis = MIN.visible(); let need = TABS[t].filter(a => a === 'presidencia' || vis.indexOf(a) >= 0); if (!need.length) need = ['presidencia'];
-      const show = !co || need.some(mine);
+      const show = !co || need.some(mine) || (t === 'war' && !!(gameState.wr && gameState.wr.war));
       if (!show) { b.style.display = 'none'; b.dataset.ct = '1'; } else if (b.dataset.ct) { b.style.display = ''; delete b.dataset.ct; }
     });
     document.querySelectorAll('.sidebar-nav-list .nav-group:not(.ct-group)').forEach(w => { const bs = [...w.querySelectorAll('.nav-tab-btn')]; if (bs.length) w.classList.toggle('empty', !bs.some(b => b.style.display !== 'none')); });
@@ -276,7 +276,7 @@
   css.textContent = '.ct-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px}.ct-bar{height:7px;background:#0a1218;border-radius:4px;overflow:hidden;margin-top:3px}.ct-bar i{display:block;height:100%}';
   document.head.appendChild(css);
 
-  window.CART = { decide, law, view, state: S, ids,
+  window.CART = { bank: B, price: c => cost(c), decide, law, view, state: S, ids,
     cost: (fn, a) => fn === 'CART.law' ? cost((B[a[0]].p[+a[1]] || { c: 0 }).c) : cost(((B[a[0]].d[+a[1]] || { o: [] }).o[+a[2]] || { c: 0 }).c),
     title: (fn, a) => fn === 'CART.law' ? (B[a[0]].p[+a[1]] || {}).t : (B[a[0]].d[+a[1]] || {}).t };
 

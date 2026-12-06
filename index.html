@@ -8574,7 +8574,7 @@ function playSound(n) {
           const fx = MISSION_FX[def.id] || {};
           applyFx(fx, 'Misión cumplida: ' + def.title);
           pShift(5, 'Misión cumplida: ' + def.title);
-          const x = X(); if (x > 55) registerFinancialTransaction('Bono de credibilidad exterior', Math.round(5000 * (x - 50) / 100));
+          const x = X(); if (x > 55) registerFinancialTransaction('Bono de credibilidad exterior', Math.round(2000 * (x - 50) / 100 * Math.max(0.2, Math.min(3, ((window.MC || {}).budget || 100000) / 100000))));
           if (P() >= 65) g.capital = clamp(g.capital + 3, 0, 100);
           ticker('PRENSA', 'La prensa destaca que el Gobierno cumple: ' + def.title + '.');
         } else if (g.failed > f0 && def) {
@@ -11054,7 +11054,7 @@ function playSound(n) {
     const g = 0.035 + (m.eco - 50) * 0.0007 + (m.emp - 50) * 0.0003; e.gdpG = g * 100;
     D.pib = Math.round(pibOf() * (1 + g / 12));
     // saldo fiscal ordinario: recaudación menos pensiones, prestaciones y transferencias (antes de ministerios, PGE e intereses)
-    const a = 0.026 + (m.eco - 50) * 0.0007 + (m.emp - 50) * 0.0004;
+    const a = 0.012 + (m.eco - 50) * 0.0005 + (m.emp - 50) * 0.0003;   // equilibrio: con la economía en 50 hay un pequeño superávit ordinario
     e.ord = Math.round(D.pib * a / 12);
     registerFinancialTransaction(e.ord >= 0 ? 'Saldo fiscal del mes: recaudación tributaria y cotizaciones sobre pensiones y prestaciones' : 'Saldo fiscal del mes: pensiones y prestaciones por encima de la recaudación', e.ord, 'economia');
   }
@@ -11517,6 +11517,8 @@ function playSound(n) {
 <script src="batalla.js"></script>
 <script src="coop.js"></script>
 <script src="partidos.js"></script>
+<script src="bandeja.js"></script>
+<script src="calibra.js"></script>
 <script src="legado.js"></script>
 </body>
 </html>

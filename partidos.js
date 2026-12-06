@@ -35,21 +35,11 @@
 
   // ============================================================ LOBBY
   function lobbyHtml() {
-    const taken = {}; CO().players().forEach(p => { if (p.party) taken[p.party] = p; });
-    const mine = (pl(me()) || {}).party;
-    const n = CO().players().filter(p => p.on).length;
-    return '<div class="lb-label">Elige tu partido (uno distinto para cada jugador)</div><div class="flex gap-2 flex-wrap justify-center">'
-      + plist().map(p => { const t = taken[p.id], own = mine === p.id, off = t && !own;
-        return '<button type="button" ' + (off ? 'disabled' : '') + ' onclick="PARTY.pick(\'' + esc(p.id) + '\')" class="co-btn' + (own ? ' on' : '') + '" style="' + (off ? 'opacity:.45;' : '') + 'border-color:' + esc(p.color || '#888') + '"><b style="color:' + esc(p.color || '#ccc') + '">' + esc(p.name) + '</b><br><span class="text-[10px] text-slate-400">' + (p.seats || p.baseSeats || 0) + ' escaños' + (t ? ' · ' + esc(t.name) : '') + '</span></button>'; }).join('')
-      + '</div><p class="text-[11px] text-slate-400 font-sans text-center">Tras repartir los escaños, el partido más fuerte propone gobierno. Si no hay acuerdo en la investidura, no hay gobierno. Quien se queda fuera pasa a la oposición.</p>'
-      + (n >= 2 && !canStart() ? '<div class="lb-err text-center">Todos los jugadores conectados deben elegir un partido.</div>' : '');
+    return '<p class="text-xs text-slate-300 font-sans text-center">Cuando el anfitrión empiece, <b>repartirá los escaños</b> del Congreso (como en el modo normal) y después <b>cada jugador elegirá su partido</b> entre los que haya en ese parlamento.</p>'
+      + '<p class="text-[11px] text-slate-400 font-sans text-center">Luego el partido más fuerte propone gobierno; si no hay acuerdo en la investidura, no hay gobierno. Quien se queda fuera pasa a la oposición.</p>';
   }
-  const canStart = () => { const ps = CO().players().filter(p => p.on); return ps.length >= 2 && ps.every(p => p.party); };
-  function pick(id) {
-    if (!plist().some(p => p.id === id)) return;
-    if (isHost()) { if (CO().players().some(p => p.party === id && p.id !== me())) return; CO().setParty(me(), id); }
-    else CO().send({ k: 'pty', id });
-  }
+  const canStart = () => CO().players().filter(p => p.on).length >= 2;
+  const waiting = { v: false };
 
   // ============================================================ ESTADO
   function newNeg(proposer, n, censure) {
@@ -65,27 +55,28 @@
     return d;
   }
   function initPc() {
-    const pmap = {}; CO().players().forEach(p => { if (p.party) pmap[p.id] = p.party; });
-    gameState.pc = { on: true, phase: 'neg', legis: 1, started: false, pmap, gov: [], pres: null, rec: {}, res: {}, swing: {}, cd: {}, hist: [], neg: null, camp: null, result: null, censureAt: -999 };
-    const top = humanParties().sort((a, b) => seats(b) - seats(a))[0];
-    gameState.pc.neg = newNeg(top, 1);
-    Object.keys(pmap).forEach(pid => { gameState.pc.res[pid] = { cap: 40, fin: 200 + seats(pmap[pid]) * 2 }; });
+    gameState.pc = { on: true, phase: 'pick', legis: 1, started: false, pmap: {}, gov: [], pres: null, rec: {}, res: {}, swing: {}, cd: {}, hist: [], neg: null, camp: null, result: null, censureAt: -999 };
     if (typeof setGameSpeed === 'function') setGameSpeed(0);
+    CO().feed('Los escaños están repartidos: cada jugador elige su partido.'); CO().meta(); CO().soon(100);
+  }
+  function startNeg() {
+    const pc = PC();
+    Object.keys(pc.pmap).forEach(pid => { pc.res[pid] = { cap: 40, fin: 200 + seats(pc.pmap[pid]) * 2 }; });
+    const top = humanParties().sort((a, b) => seats(b) - seats(a))[0];
+    pc.neg = newNeg(top, 1); pc.phase = 'neg';
     CO().feed('Empieza la negociación: ' + pName(top) + ' propone gobierno.'); CO().meta(); CO().soon(100);
   }
-  function boot() {
-    if (!isHost()) return; let tries = 0;
-    const go = () => {
-      if (gameState.step === 2 && typeof goToPactometer === 'function') goToPactometer();
-      if (gameState.step === 3) {
-        const top = parties().slice().sort((a, b) => (b.seats || 0) - (a.seats || 0))[0];
-        gameState.leaderPartyId = top.id; gameState.coalitionIds = [top.id];
-        startGovernance(); initPc(); return;
-      }
-      if (++tries < 60) setTimeout(go, 150);
-    };
-    go();
+  function tickPick() {
+    const pc = PC(); if (!pc || pc.phase !== 'pick') return;
+    const on = CO().players().filter(p => p.on);
+    if (on.length >= 2 && on.every(p => pc.pmap[p.id])) startNeg();
   }
+  function bootGov() {
+    const top = parties().slice().sort((a, b) => (b.seats || 0) - (a.seats || 0))[0];
+    gameState.leaderPartyId = top.id; gameState.coalitionIds = [top.id]; gameState.step = 3;
+    startGovernance(); initPc();
+  }
+  function boot() { if (isHost()) waiting.v = true; }
   function snap() { const m = metrics(); return { a: m.apr || 0, e: m.est || 0, c: m.eco || 0 }; }
   function credit(pid, B0, name, ok) {
     const pc = PC(); if (!pc || pc.phase !== 'gov' || !ok || !isGov(pid)) return;
@@ -293,9 +284,9 @@
   // ============================================================ MENSAJES (anfitrión)
   function onMsg(from, m) {
     if (!isHost()) return;
-    if (m.k === 'pty') { const id = String(m.id); if (!plist().some(p => p.id === id) || CO().players().some(p => p.party === id && p.id !== from)) return; CO().setParty(from, id); return; }
     const pc = PC(); if (!pc || !pc.on) return;
     const a = m.a, n = pc.neg, mine = partyOfPid(from);
+    if (pc.phase === 'pick') { if (a === 'take') { const id = String(m.id); if (pBy(id) && !humanParties().some(x => x === id && partyOfPid(from) !== id)) pc.pmap[from] = id; } else if (a === 'untake') delete pc.pmap[from]; tickPick(); CO().meta(); CO().soon(120); return; }
     if (pc.phase === 'neg' && n) {
       const prop = mine === n.proposer && !n.prop, d = n.draft;
       if (a === 'tog' && prop) { const id = String(m.id); if (!pBy(id) || id === n.proposer) return; const i = d.coal.indexOf(id); if (i >= 0) { d.coal.splice(i, 1); if (d.pres === id) d.pres = n.proposer; } else d.coal.push(id); autoSplit(d); }
@@ -334,6 +325,13 @@
   const btn = (cls, oc, txt, dis) => '<button type="button" ' + (dis ? 'disabled style="opacity:.45"' : '') + ' class="' + cls + ' px-3 py-1.5 rounded text-xs font-hoi-tech" onclick="' + oc + '">' + txt + '</button>';
   const hold = (t, s) => '<div class="hoi-box p-4 rounded-xl space-y-2"><div class="text-[11px] text-amber-400 tracking-wider">' + t + '</div>' + s + '</div>';
 
+  function pickHtml() {
+    const pc = PC(), mine = pc.pmap[me()];
+    return '<h2 class="font-hoi-header text-2xl text-amber-400"><i class="fa-solid fa-flag mr-2"></i>ELIGE TU PARTIDO</h2><div class="text-sm font-sans text-slate-300">Cada jugador lleva un partido distinto del parlamento que ha repartido el anfitrión.</div>'
+      + hold('PARLAMENTO', hemi()) + hold('PARTIDOS', '<div class="grid gap-2" style="grid-template-columns:repeat(auto-fill,minmax(210px,1fr))">' + parties().slice().sort((a, b) => b.seats - a.seats).map(p => { const o = pidOfParty(p.id), off = o && o !== me();
+        return '<button type="button" ' + (off ? 'disabled' : '') + ' class="co-btn' + (mine === p.id ? ' on' : '') + '" style="text-align:left;border-color:' + pCol(p.id) + ';' + (off ? 'opacity:.45' : '') + '" onclick="PARTY.act(\'take\',\'' + esc(p.id) + '\')"><b style="color:' + pCol(p.id) + '">' + esc(p.name) + '</b><br><span class="text-[10px] text-slate-400">' + p.seats + ' escaños · ' + esc(p.leader || '') + (o ? ' · ' + esc(nm(o)) : '') + '</span></button>'; }).join('') + '</div>')
+      + hold('JUGADORES', CO().players().filter(p => p.on).map(p => '<span class="text-sm mr-3">' + esc(p.name) + ': ' + (pc.pmap[p.id] ? chipP(pc.pmap[p.id]) : '<span class="text-amber-300">eligiendo…</span>') + '</span>').join('') + '<div class="text-[11px] text-slate-400">La negociación empieza cuando todos han elegido.</div>');
+  }
   function negHtml() {
     const pc = PC(), n = pc.neg, iAm = partyOfPid(me()), mineT = iAm === n.proposer && !n.prop;
     let h = '<h2 class="font-hoi-header text-2xl text-amber-400"><i class="fa-solid fa-handshake mr-2"></i>' + (n.censure ? 'MOCIÓN DE CENSURA · NUEVO GOBIERNO' : 'NEGOCIACIÓN DE GOBIERNO') + '</h2>';
@@ -404,7 +402,7 @@
       ov.innerHTML = '<div style="max-width:980px;margin:0 auto" class="font-hoi-tech space-y-3"><div id="pc-body" class="space-y-3"></div><div class="hoi-box p-3 rounded-xl"><div class="text-[11px] text-amber-400 tracking-wider mb-1">CHAT ENTRE PARTIDOS</div><div id="pc-chat"></div><div class="flex gap-2 mt-1"><input id="pc-msg" maxlength="200" class="flex-1 bg-slate-900 rounded px-2 py-1 text-sm" placeholder="Escribe a los demás partidos…" onkeydown="if(event.key===\'Enter\')PARTY.say()"><button type="button" class="hoi-button px-3 rounded text-xs" onclick="PARTY.say()">Enviar</button></div><div class="mt-2"><button type="button" class="co-btn" onclick="COOP.leave()">Salir de la sala</button></div></div></div>';
       document.body.appendChild(ov);
     }
-    let body = mode === 'neg' && pc.neg ? negHtml() : mode === 'camp' && pc.camp ? campHtml() : mode === 'res' && pc.result ? resHtml() : mode === 'opp' ? oppHtml() : '<div class="hoi-box p-4 text-sm">Cargando…</div>';
+    let body = mode === 'pick' ? pickHtml() : mode === 'neg' && pc.neg ? negHtml() : mode === 'camp' && pc.camp ? campHtml() : mode === 'res' && pc.result ? resHtml() : mode === 'opp' ? oppHtml() : '<div class="hoi-box p-4 text-sm">Cargando…</div>';
     const ch = chatHtml(), k = body + '|' + ch;
     if (k !== last) { last = k; const b = document.getElementById('pc-body'), c = document.getElementById('pc-chat'); if (b) b.innerHTML = body; if (c) c.innerHTML = ch; }
   }
@@ -420,6 +418,8 @@
   renderTabContent = function () { const r = _rtc.apply(this, arguments); return (gameState.activeTab === 'co' && on()) ? govBox() + r : r; };
 
   // Reloj: solo corre durante el gobierno
+  const _gp = window.goToPactometer;
+  goToPactometer = function () { if (waiting.v && on() && isHost()) { waiting.v = false; return bootGov(); } return _gp.apply(this, arguments); };
   const _sgs = window.setGameSpeed;
   setGameSpeed = function (s) { const pc = PC(); if (pc && pc.on && pc.phase !== 'gov' && s > 0) s = 0; return _sgs.call(this, s); };
   const _gt = window.gameTick;
@@ -437,12 +437,12 @@
   cisElectionSwing = function (id) { const pc = PC(); return (_cis ? _cis(id) : 0) + (pc && pc.swing ? (pc.swing[id] || 0) : 0); };
 
   setInterval(() => {
-    try { if (isHostSafe()) { tickNeg(); tickCamp(); if (PC() && PC().on) { CO().meta(); } } paint(); } catch (e) { console.error('partidos', e); }
+    try { if (isHostSafe()) { tickPick(); tickNeg(); tickCamp(); if (PC() && PC().on) { CO().meta(); } } paint(); } catch (e) { console.error('partidos', e); }
   }, 900);
   const isHostSafe = () => on() && CO().isHost() && PC() && PC().on && gameState.step >= 4;
 
   window.PARTY = {
-    lobbyHtml, canStart, pick, boot, snap, credit, onMsg,
+    lobbyHtml, canStart, boot, snap, credit, onMsg,
     act: (a, id, ar) => act({ a, id, ar, v: id }),
     voter: pid => { const pc = PC(); return !pc || !pc.on || pc.phase !== 'gov' || isGov(pid); },
     opp: id => act({ a: 'opp', id, arg: SEL.t }),

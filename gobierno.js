@@ -30,7 +30,7 @@
       toast('<i class="fa-solid fa-gears text-amber-400"></i> <b>SEMANA DE GOBIERNO ACTIVO</b> · racha ' + I.streak + '<br><span class="text-xs">+4 capital político · +2 aprobación · +1,5 estabilidad' + (I.streak >= 3 ? ' · impulso reformista activo (+economía diaria)' : '') + '</span>', '#10b981');
     } else if (total === 0) {
       I.streak = 0; I.idle++;
-      if (I.idle >= 2) { acc('apr', -2); acc('est', -1.5); toast('<i class="fa-solid fa-hourglass text-red-400"></i> <b>PARÁLISIS DE GOBIERNO</b><br><span class="text-xs">Llevas ' + I.idle + ' semanas sin decidir nada: −2 aprobación, −1,5 estabilidad.</span>', '#ef4444'); }
+      if (I.idle >= 3) { acc('apr', -0.8); acc('est', -0.6); toast('<i class="fa-solid fa-hourglass text-red-400"></i> <b>PARÁLISIS DE GOBIERNO</b><br><span class="text-xs">Llevas ' + I.idle + ' semanas sin decidir nada: −0,8 aprobación, −0,6 estabilidad.</span>', '#ef4444'); }
     } else { I.idle = 0; if (met < 2) I.streak = 0; }
     I.d = I.b = I.p = 0; I.wk++;
   }
