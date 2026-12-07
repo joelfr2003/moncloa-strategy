@@ -1,0 +1,20 @@
+MONCLOA STRATEGY — actualización 9: GABINETES POR AÑO Y SUCESOS EXTRAORDINARIOS
+
+SUBIR A GITHUB (sustituye/añade en la raíz del juego): gabinetes.js (NUEVO), index.html, sw.js.
+Después, en el navegador: Ctrl+F5 (cambia la versión de la caché a v79).
+
+QUÉ HAY DE NUEVO
+1) Ministros según el año. Solo salen en la lista los ministros que estaban en el cargo en la fecha de la partida
+   (en 2000 el PP tiene a Rato, Piqué, Mayor Oreja, Trillo…; no sale Feijóo ni Cuca Gamarra).
+   España (PP/PSOE 2000-2026 + Podemos/Sumar), Francia, Alemania, EE. UU., Rusia y Marruecos tienen gabinetes con fechas.
+   Los ministros "modernos" que ya había se fechan para que no aparezcan antes de su época.
+2) Ceses: cuando un ministro de tu gobierno llega a su fecha de salida salta un aviso "X (partido) cesa como ministro",
+   entra su sucesor real si lo hay (si no, queda vacante y nombras tú) y se actualizan los bonos.
+3) Sucesos extraordinarios nuevos con decisiones: 1-O (referéndum de Cataluña, oct 2017), DUI y artículo 155,
+   moción de censura (Gürtel), 15-M, 11-M, Lehman, COVID, Ucrania, referéndum europeo y banlieues (Francia),
+   chalecos amarillos, crisis de refugiados y Fukushima (Alemania), 11-S, Irak, Capitolio, 20-F (Marruecos), Crimea.
+
+LIMITACIONES HONESTAS
+- Las fechas están al mes y algunos ministerios se simplifican a las carteras del juego. Alemania, EE. UU., Rusia y Marruecos
+  tienen menos cargos completos que España; Corea del Norte no tiene gabinetes por año. Si ves un error, dime cuál y lo corrijo.
+- Probado en simulación (España/Francia/EE. UU.); no con jugadores reales conectados.
