@@ -89,13 +89,26 @@
     const pl = document.getElementById('th-pl'); if (pl) pl.textContent = Math.round(w.prog) + '%';
   }
 
+
+  /* ---- modelo para el campo de batalla animado (campo.js) ---- */
+  function model() {
+    const w = WAR(), Wr = W(); if (!w || !Wr) return null;
+    const th = init(w), c = enemy(w), pts = frontPts(w, th), n = SEC.length;
+    const ownDiv = Math.max(1, Math.round((Wr.t || 40) / 3.5) - Math.floor(th.ok / 9000)), enDiv = Math.max(1, Math.round((c.s || 30) / 3.2) - Math.floor(th.ek / 9000));
+    const my = SEC.map((s, i) => Math.max(1, Math.round(ownDiv / n + (i % 2)))), en = SEC.map((s, i) => Math.max(1, Math.round(enDiv / n + ((i + 1) % 2))));
+    const dir = th.dir.map(d => d), ins = dir.map(d => .8 + Math.min(1.2, Math.abs(d) * .6));
+    return { n, seed: 'th' + (w.id || '') + (w.start || 0), sea: true, fx: pts.map(p => p[0]), dir, my, en, tk: my.map(v => Math.round(v / 3.5)), tke: en.map(v => Math.round(v / 3.5)),
+      air: Math.max(.2, Math.min(1, (Wr.a || 40) / 80)), aire: .4, int: ins, heat: Math.min(1.5, Math.abs(w.prog || 0) / 60), fxOn: fx(), names: SEC, own: ownName(), foe: c.n || 'Enemigo', sel: -1 };
+  }
+  if (window.CAMPO) CAMPO.src('th', model);
+
   function theater(w) {
     const th = init(w), c = enemy(w), pvp = isPvp(w), day = gameState.daysInOffice || 0;
     const stat = (id, lab, col) => `<div class="th-stat"><b id="${id}" data-v="0" style="color:${col}">0</b><span>${lab}</span></div>`;
     return `<div class="th" id="th-root">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px"><b class="font-hoi-header text-lg text-red-400"><i class="fa-solid fa-map-location-dot mr-2"></i>TEATRO DE OPERACIONES · ${ownName()} vs ${c.n}</b>
         <span class="text-[10px] text-slate-400">${pvp ? '<span class="bg-red-600 text-black px-2 py-0.5 rounded font-bold animate-pulse mr-2">MULTIJUGADOR · EN VIVO</span>' : ''}Día ${day - w.start} de guerra <button onclick="THfx()" class="ml-2 px-2 py-0.5 rounded bg-slate-800 border border-slate-600 cursor-pointer">Efectos: ${fx() ? 'sí' : 'no'}</button></span></div>
-      <svg viewBox="0 0 900 420" preserveAspectRatio="xMidYMid meet"><defs><pattern id="thg" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M30 0H0V30" fill="none" stroke="#16223a" stroke-width="1"/></pattern></defs>
+      ${window.CAMPO ? CAMPO.html('th') : ''}<svg ${window.CAMPO ? 'style="display:none" ' : ''}viewBox="0 0 900 420" preserveAspectRatio="xMidYMid meet"><defs><pattern id="thg" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M30 0H0V30" fill="none" stroke="#16223a" stroke-width="1"/></pattern></defs>
         <rect width="900" height="420" fill="url(#thg)"/><g id="th-g"></g><g id="th-boom"></g></svg>
       <div style="margin-top:8px"><div style="display:flex;justify-content:space-between;font-size:10px;color:#94a3b8"><span>Derrota</span><span>Frente <b id="th-pl" class="text-amber-300">0%</b></span><span>Victoria total</span></div><div class="h-2.5 bg-slate-800 rounded overflow-hidden"><div id="th-prog" style="height:100%;background:linear-gradient(90deg,#ef4444,#f59e0b,#10b981);width:50%"></div></div></div>
       <div class="th-g6">${stat('th-ok', 'Bajas propias (KIA)', '#34d399')}${stat('th-wd', 'Heridos propios', '#a7f3d0')}${stat('th-ek', 'Bajas enemigas', '#f87171')}${stat('th-civ', 'Civiles muertos', '#fbbf24')}${stat('th-od', 'Divisiones propias', '#e2e8f0')}${stat('th-ed', 'Divisiones enemigas', '#fca5a5')}</div>
@@ -129,6 +142,7 @@
     p.innerHTML = '<i class="fa-solid fa-crosshairs mr-1"></i> GUERRA · frente ' + Math.round(w.prog) + '% · bajas ' + fmt(th ? th.ok : (w.baj || 0) * 180);
   }
   function burst(n, label, col) {
+    try { if (window.CAMPO && fx()) CAMPO.burst('th', n, label, col); } catch (e) { /* sin campo */ }
     const w = WAR(), b = document.getElementById('th-boom'); if (!w || !b || !fx()) return; const th = init(w), svg = 'http://www.w3.org/2000/svg';
     for (let k = 0; k < n; k++) setTimeout(() => {
       const i = Math.floor(Math.random() * SEC.length), p = frontPts(w, th)[i], e = document.createElementNS(svg, 'circle');
@@ -153,7 +167,7 @@
   const _rtc = renderTabContent;
   renderTabContent = function () {
     const out = _rtc.apply(this, arguments), w = WAR();
-    if (gameState.activeTab === 'war' && w && (W().pane || 'op') === 'op') { setTimeout(upd, 30); return theater(w) + out; }
+    if (!window.BATTLE && gameState.activeTab === 'war' && w && (W().pane || 'op') === 'op') { setTimeout(upd, 30); return theater(w) + out; }
     setTimeout(upd, 30); return out;
   };
   const _t = gameTick;
