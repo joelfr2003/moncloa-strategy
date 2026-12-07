@@ -1,8 +1,0 @@
-MONCLOA STRATEGY - actualización 8 (incluye la 6 y la 7)
-Sube estos 11 archivos a la raíz del repositorio (sucesos.js es nuevo) y recarga con Ctrl+F5 en todos los navegadores.
-
-Novedades de la 8:
-- Hechos históricos reales por país y partido que se suman a la línea temporal: España (Gürtel, Palau, Nóos, ERE, papeles de Bárcenas, Pujol, tarjetas black, máster de Cifuentes, sentencia de la Gürtel y moción de censura, sentencia del procés, rey emérito, Kitchen, Pegasus, amnistía, caso Koldo), Francia (DSK, Cahuzac, Fillon, Benalla, chalecos amarillos, condena de Sarkozy, pensiones, Nahel, disolución 2024, condena a Le Pen), Alemania, Rusia, EE. UU., Marruecos, Corea del Norte y sucesos mundiales (Panama Papers, Cambridge Analytica, gripe A, COVID ya existente, acuerdo de París, Suez, IA, Mundial de Catar...).
-  Cada uno es una decisión con dos opciones y mueve escaños del partido concreto, así que en el modo por partidos afecta directamente a los jugadores.
-- Memes: tarjetas flotantes "SE HACE VIRAL" (no paran el tiempo, se cierran solas) con episodios muy conocidos (por ejemplo el SMS "Luis, sé fuerte", el plasma, el "No es no", el Falcon, el Resistiré de los balcones, "Neuland" de Merkel, Covfefe, los mitones...) y memes genéricos que salen cada 3-6 meses. Dan o quitan un punto de aprobación.
-- Los hechos se redactan con lo que consta públicamente (investigaciones, condenas, etc.); los memes son humor.
