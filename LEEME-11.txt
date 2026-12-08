@@ -1,0 +1,8 @@
+ZIP 11 - TODO CUADRA CON EL AÑO Y EL PAÍS
+Sube estos 4 archivos a la raíz del repositorio (sustituyen a los existentes): coherencia.js, periodos.js, index.html, sw.js.
+
+- coherencia.js: filtra pop-ups, noticias, decisiones, shocks, informes y cola de cartera por año y país. Nada de apagón en 2000 (España solo desde 2025), crisis energética, Cumbre Iberoamericana solo en sus años, COVID, Podemos, Vox, IA, TikTok, Vito Quiles... antes de su época. También funciona con el juego en pausa.
+- Francia: sus textos eran una copia en español de España; ahora se descartan los que son de España.
+- Otros países: se descartan los textos con Rey, Zarzuela, Madrid, "deuda española"...
+- periodos.js: decisiones propias de cada época (España 43, Francia 20, Alemania 18, EE. UU. 17, Rusia 15, Marruecos 13, Corea del Norte 12) que salen solo en su periodo.
+Límites: los años son aproximados; MIN dossiers y titulares de campaña solo parcialmente filtrados; Francia y los países con mazos finos seguirían ganando con textos propios.
