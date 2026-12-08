@@ -6,10 +6,10 @@
    · Pulido visual: tarjetas y modales más limpios.  · Etiqueta de versión en el menú. */
 (function () {
   'use strict';
-  const BUILD = '11';
+  const BUILD = '12';
   window.MS_BUILD = BUILD;
   const KEY = 'moncloa-ritmo';
-  const MODES = { tranquilo: { n: 'Tranquilo', gap: 30, pend: 3, news: false }, normal: { n: 'Normal', gap: 18, pend: 5, news: true }, intenso: { n: 'Intenso', gap: 0, pend: 8, news: true } };
+  const MODES = { tranquilo: { n: 'Tranquilo', gap: 30, pend: 3, news: false, week: 4 }, normal: { n: 'Normal', gap: 18, pend: 5, news: true, week: 7 }, intenso: { n: 'Intenso', gap: 0, pend: 8, news: true, week: 10 } };
   const mode = () => { let k = 'tranquilo'; try { k = localStorage.getItem(KEY) || 'tranquilo'; } catch (e) { /* sin storage */ } return MODES[k] ? k : 'tranquilo'; };
   const cfg = () => MODES[mode()];
   const has = () => typeof gameState !== 'undefined' && gameState;
@@ -85,5 +85,52 @@
   function init() { wrap('gameTick'); wrap('render'); wrap('startGovernance'); ui(); }
   init(); window.addEventListener('load', init);
   setInterval(() => { try { if (has() && guard()) { if (gameState.gameSpeed === 0 && window.__rsp && typeof setGameSpeed === 'function') setGameSpeed(window.__rsp); if (typeof render === 'function') render(); } ui(); } catch (e) { /* ok */ } }, 2500);
-  window.RITMO = { mode, guard };
+  
+  /* ---------- No saltar arriba al refrescar la pantalla ---------- */
+  (function () {
+    const f = window.render; if (typeof f !== 'function' || f.__sc) return;
+    const w = function () {
+      const app = document.getElementById('app');
+      const y = window.scrollY, h = app ? app.offsetHeight : 0;
+      const sel = '#app .px-body,#app .px-col,#app [class*="overflow"],#app [style*="overflow"]';
+      const outer = [...document.querySelectorAll('header,main,body > div,html')].concat(app && app.parentElement ? [app.parentElement] : []).filter(e => e.scrollTop > 0).map(e => [e, e.scrollTop]);
+      const inner = [...document.querySelectorAll(sel)].map(e => e.scrollTop);
+      if (app && h) app.style.minHeight = h + 'px';
+      const r = f.apply(this, arguments);
+      const back = () => { try { window.scrollTo(0, y); outer.forEach(o => { o[0].scrollTop = o[1]; }); const l = document.querySelectorAll(sel); inner.forEach((v, i) => { if (l[i] && v) l[i].scrollTop = v; }); } catch (e) { /* ok */ } };
+      back(); requestAnimationFrame(() => { back(); setTimeout(() => { back(); if (app) app.style.minHeight = ''; }, 120); });
+      return r;
+    };
+    w.__sc = true; w.__ritmo = f.__ritmo; window.render = w;
+  })();
+
+  /* ---------- Economía con más fricción ---------- */
+  (function () {
+    const MET = ['eco', 'emp'];
+    const cyc = y => (y >= 2008 && y <= 2012) ? -0.022 : (y === 2020 ? -0.045 : (y === 2021 ? 0.01 : ((y === 2022 || y === 2023) ? -0.010 : (y >= 2001 && y <= 2006 ? 0.002 : -0.002))));
+    const dif = () => ({ facil: 0.6, normal: 1, dificil: 1.35, extremo: 1.7 }[(has() && gameState.difficulty) || 'normal'] || 1);
+    const md = window.makeDecision;
+    if (typeof md === 'function') window.makeDecision = function () {
+      const m = has() && gameState.metrics, b = m ? { eco: m.eco, apr: m.apr, est: m.est } : null;
+      const r = md.apply(this, arguments);
+      try { if (b && gameState.metrics) ['eco', 'apr', 'est'].forEach(k => { const a = gameState.metrics[k], g = a - b[k]; if (g > 0 && a > 58) gameState.metrics[k] = b[k] + g * (1 - Math.min(0.65, (a - 58) / 60)); }); } catch (e) { /* ok */ }
+      return r;
+    };
+    const gt = window.gameTick;
+    window.gameTick = function () {
+      const d0 = has() ? gameState.daysInOffice : 0, r = gt.apply(this, arguments);
+      try {
+        if (has() && gameState.step === 4 && gameState.daysInOffice !== d0 && gameState.metrics && gameState.currentDate) {
+          const y = gameState.currentDate.getFullYear(), c = cyc(y) * dif(), m = gameState.metrics;
+          const k = (gameState.scenario && gameState.scenario.hist) ? 1 : 0.5;
+          MET.forEach(x => { if (typeof m[x] === 'number') m[x] = Math.max(0, Math.min(100, m[x] + c * k * (x === 'emp' ? 0.6 : 1))); });
+          if (m.eco > 62 && Math.random() < 0.02 * dif()) m.eco -= 0.4;
+        }
+      } catch (e) { /* ok */ }
+      return r;
+    };
+    window.gameTick.__ritmo = true;
+  })();
+
+  window.RITMO = { mode, guard, maxWeek: () => cfg().week || 10 };
 })();

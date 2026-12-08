@@ -1,0 +1,8 @@
+ZIP 13 - MÁS SENCILLO, MÁS MEMES, ECONOMÍA MÁS DIFÍCIL, SIN SALTOS DE PANTALLA
+Sube estos 4 archivos a la raíz (sustituyen a los existentes): ritmo.js, memes.js, index.html, sw.js. (Requiere también los de los zips 11 y 12.)
+
+- Salto al principio de la pestaña al refrescarse: corregido. La pantalla conserva el scroll (también en los paneles internos).
+- Cupo semanal de decisiones según el Ritmo del menú: Tranquilo 4, Normal 7, Intenso 10 (antes siempre 10).
+- Memes de política (tarjeta flotante que no pausa el juego): ~45 con año y país (Hilillos de plastilina, Foto de las Azores, ¡Pásalo!, «Desaceleración acelerada», La casta, La sonrisa del destino, el apagón de 2025, Chads de Florida, Cartel Hope, Mesa larguísima de Macron, cazuelas, Zabivaka, boicot marroquí...) y 22 genéricos con año mínimo.
+- Economía más difícil: ciclo económico (crisis 2008-2012, COVID 2020, inflación 2022-23), rendimientos decrecientes de las decisiones cuando ya vas muy bien, y pequeños golpes aleatorios si la economía está muy alta. Se nota más en dificultad Difícil/Extremo.
+- La firma del menú muestra «· v12» para comprobar que todo está actualizado.

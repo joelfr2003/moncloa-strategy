@@ -2193,7 +2193,7 @@ function gameTick() {
   // 2. CONTROL DEL CUPO SEMANAL (DESBLOQUEA AL PASAR 7 DÍAS)
   if (!gameState.weekStartDay) gameState.weekStartDay = gameState.daysInOffice;
 
-  if (gameState.decisionsThisWeek >= 10) {
+  if (gameState.decisionsThisWeek >= (window.RITMO ? RITMO.maxWeek() : 10)) {
     const daysPassed = gameState.daysInOffice - gameState.weekStartDay;
     if (daysPassed >= 7) {
       gameState.decisionsThisWeek = 0; // Se resetea el contador
@@ -2968,7 +2968,7 @@ function renderTabContent() {
   const decision = gameState.activeDynamicEvent || (gameState.decisions ? gameState.decisions[gameState.currentDecisionIdx] : null);
 
   // Comprobar si se ha alcanzado el límite semanal de 10 decisiones
-  const isWeeklyLimitReached = gameState.decisionsThisWeek >= 10 && !gameState.activeDynamicEvent;
+  const isWeeklyLimitReached = gameState.decisionsThisWeek >= (window.RITMO ? RITMO.maxWeek() : 10) && !gameState.activeDynamicEvent;
   const isPaused = (gameState.gameSpeed === 0 || isWeeklyLimitReached) && !gameState.activeDynamicEvent;
   const currentWeeklyCount = gameState.decisionsThisWeek || 0;
 
@@ -3025,7 +3025,7 @@ function renderTabContent() {
               </span>
 
               <span class="${isWeeklyLimitReached ? 'bg-amber-500/20 text-amber-300 border-amber-500/50' : 'bg-slate-800 text-slate-300 border-slate-700'} border px-2 py-0.5 rounded font-bold text-[11px]">
-                <i class="fa-solid fa-calendar-week mr-1"></i> SEMANA: ${currentWeeklyCount} / 10 DECISIONES
+                <i class="fa-solid fa-calendar-week mr-1"></i> SEMANA: ${currentWeeklyCount} / ${window.RITMO ? RITMO.maxWeek() : 10} DECISIONES
               </span>
             </div>
 
@@ -3034,7 +3034,7 @@ function renderTabContent() {
               <div class="mb-3 p-2.5 bg-amber-950/40 border border-amber-500/50 rounded flex items-center gap-3 text-amber-300 font-hoi-tech text-xs">
                 <i class="fa-solid fa-hourglass-half text-amber-400 text-lg animate-pulse"></i>
                 <div>
-                  <div class="font-bold">CUPO SEMANAL ALCANZADO (10/10)</div>
+                  <div class="font-bold">CUPO SEMANAL ALCANZADO (${window.RITMO ? RITMO.maxWeek() : 10}/${window.RITMO ? RITMO.maxWeek() : 10})</div>
                   <div class="text-[11px] text-slate-300 font-sans">Avanza el tiempo en la barra superior (►) durante <strong>${daysRemaining} día(s)</strong> para tomar más decisiones.</div>
                 </div>
               </div>
@@ -3717,7 +3717,7 @@ function makeDecision(optionIdx) {
   if (gameState.gameSpeed === 0 && !gameState.activeDynamicEvent) {
     return;
   }
-  if (gameState.decisionsThisWeek >= 10 && !gameState.activeDynamicEvent) {
+  if (gameState.decisionsThisWeek >= (window.RITMO ? RITMO.maxWeek() : 10) && !gameState.activeDynamicEvent) {
     return;
   }
 
@@ -3759,7 +3759,7 @@ function makeDecision(optionIdx) {
   // 3. Incrementar el contador de decisiones semanales y fijar el día de bloqueo al alcanzar 10
   if (!gameState.activeDynamicEvent) {
     gameState.decisionsThisWeek = (gameState.decisionsThisWeek || 0) + 1;
-    if (gameState.decisionsThisWeek === 10) {
+    if (gameState.decisionsThisWeek === (window.RITMO ? RITMO.maxWeek() : 10)) {
       gameState.weekStartDay = gameState.daysInOffice; // Ancla el día exacto para contar los 7 días de espera
     }
   }
@@ -11525,6 +11525,7 @@ function playSound(n) {
 <script src="legado.js"></script>
 <script src="periodos.js"></script>
 <script src="coherencia.js"></script>
+<script src="memes.js"></script>
 <script src="ritmo.js"></script>
 </body>
 </html>
