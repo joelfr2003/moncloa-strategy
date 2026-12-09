@@ -6,7 +6,7 @@
    · Pulido visual: tarjetas y modales más limpios.  · Etiqueta de versión en el menú. */
 (function () {
   'use strict';
-  const BUILD = '12';
+  const BUILD = '13';
   window.MS_BUILD = BUILD;
   const KEY = 'moncloa-ritmo';
   const MODES = { tranquilo: { n: 'Tranquilo', gap: 30, pend: 3, news: false, week: 4 }, normal: { n: 'Normal', gap: 18, pend: 5, news: true, week: 7 }, intenso: { n: 'Intenso', gap: 0, pend: 8, news: true, week: 10 } };
